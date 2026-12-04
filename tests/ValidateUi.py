@@ -305,7 +305,7 @@ WORKER = (ROOT.parent / "Services" / "GeoShiftDevelopmentWorker.cs").read_text(e
 AI = (ROOT.parent / "Services" / "ArcherAiService.cs").read_text(encoding="utf-8")
 MODELS = (ROOT.parent / "Domain" / "Models.cs").read_text(encoding="utf-8")
 assert "DevelopmentDeliverableGate.Check(" in WORKER, "CI completion checks owner deliverable artifacts"
-assert "b.DeliverableStatus = audit.EvidencePresent" in WORKER, "Deliverable readiness comes from evidence, not only green CI"
+assert 'b.DeliverableStatus = !audit.EvidencePresent' in WORKER and '"Missing evidence"' in WORKER, "Deliverable readiness comes from evidence, not only green CI"
 assert "DevelopmentBatchPolicy.CompleteCi(b, t, \"Blocked\"" in WORKER, "Missing requested artifacts fail closed without another paid attempt"
 assert "DeliverableStatus" in MODELS, "Persisted state contains the audit outcome"
 assert "DevelopmentDeliverableGate.RequirePlannedEvidence(" in AI, "Planning rejects omitted explicit regression work"
