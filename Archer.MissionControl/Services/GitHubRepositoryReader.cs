@@ -338,7 +338,6 @@ public sealed class GitHubRepositoryReader(HttpClient http)
                 "One or more selected paths aren't eligible files in the current repository inventory.");
 
         const int maximumTotal = 54_000;
-        const int maximumPerFile = 9_000;
         var result = new List<SourcePreviewFile>();
         var remaining = maximumTotal;
         foreach (var path in paths)
@@ -352,7 +351,7 @@ public sealed class GitHubRepositoryReader(HttpClient http)
 
             var base64 = blob.RootElement.GetProperty("content").GetString() ?? "";
             var content = Encoding.UTF8.GetString(Convert.FromBase64String(base64.Replace("\n", "")));
-            var allowedLength = Math.Min(maximumPerFile, remaining);
+            var allowedLength = Math.Min(ProjectPolicy.MaxSourceBytes(repository, path), remaining);
             if (allowedLength <= 0)
             {
                 result.Add(new SourcePreviewFile(path, "", "[Preview limit reached]", file.Size, true));
