@@ -124,10 +124,12 @@ public static class ConversationAssignments
         var batch = related.LastOrDefault();
         if (batch is not null)
         {
-            if (batch.Tasks.Any(t => t.Status == "Blocked")) return "needs attention";
+            if (batch.Tasks.Any(t => t.Status == "Blocked") ||
+                batch.DeliverableStatus == "Missing evidence") return "needs attention";
             if (batch.Tasks.Count > 0 && batch.Tasks.All(t => t.Status == "Verified"))
                 return o.Continuous && o.PlanningState is ("Planning" or "Reassessment queued" or "Batch created")
-                    ? "reassessing" : "ready for review";
+                    ? "reassessing" : batch.DeliverableStatus == "Evidence checked"
+                    ? "ready for review" : "CI passed; deliverables not yet confirmed";
             if (batch.Tasks.Any(t => t.Status == "Testing")) return "checking work";
             if (batch.Tasks.Any(t => t.Status is "Editing" or "Publishing")) return "working";
             return batch.Armed ? "queued" : "paused or awaiting approval";
