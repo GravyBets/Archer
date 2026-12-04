@@ -357,7 +357,8 @@ public sealed class ArcherAiService(
 
         var paths = files.Select(x => x.Path).ToHashSet(StringComparer.Ordinal);
         if (draft.Files.Any(x => !paths.Contains(x.Path) ||
-            string.IsNullOrWhiteSpace(x.Content) || x.Content.Length > 12_000) ||
+            string.IsNullOrWhiteSpace(x.Content) ||
+            x.Content.Length > ProjectPolicy.MaxEditableCharacters(repository, x.Path)) ||
             draft.Files.Select(x => x.Path).Distinct(StringComparer.Ordinal).Count() != draft.Files.Count ||
             draft.Files.Sum(x => (long)x.Content.Length) > ProjectPolicy.MaxGeneratedCharacters)
             throw new InvalidOperationException(
