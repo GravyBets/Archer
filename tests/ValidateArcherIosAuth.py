@@ -111,10 +111,37 @@ ensure("if session.signedIn" in VIEW and
        "new capabilities remain separate from unavailable remote chat")
 CLIENT = (APP / "ArcherPrivateClient.swift").read_text()
 CONNECTED = (APP / "ArcherConnectedView.swift").read_text()
+DICTATION = (APP / "ArcherLocalDictation.swift").read_text()
 ensure("RejectRedirects" in CLIENT and "completionHandler(nil)" in CLIENT, "token-bearing redirects rejected")
 ensure("ARCHER_PRIVATE_V1" in CLIENT and "gatewayProof" in CLIENT, "each request has hardware proof")
 ensure("URLSessionConfiguration.ephemeral" in CLIENT and "https://" in CLIENT, "HTTPS-only private client")
 ensure("client.receipt" in CONNECTED and "ArcherPendingReceipt" in CONNECTED, "reconnect checks never resend message")
+ensure("NSMicrophoneUsageDescription" in INFO and "NSSpeechRecognitionUsageDescription" in INFO,
+       "microphone and speech permission prompts must be declared before iPhone access")
+for requirement in (
+    "import Speech", "import AVFoundation", "SFSpeechRecognizer.requestAuthorization",
+    "requestRecordPermission", "supportsOnDeviceRecognition",
+    "request.requiresOnDeviceRecognition = true",
+    "SFSpeechAudioBufferRecognitionRequest()", "installTap(onBus:", "removeTap(onBus:",
+    "func stop()", "activeRequest?.endAudio()", "recognitionTask?.cancel()",
+):
+    ensure(requirement in DICTATION, "explicit, on-device iPhone speech requirement: " + requirement)
+ensure("URLSession" not in DICTATION and "UserDefaults" not in DICTATION and
+       "AVAudioRecorder" not in DICTATION,
+       "private dictation must not upload or persist raw recorded audio")
+ensure("ownerDictateButton" in CONNECTED and "ownerDictationStatus" in CONNECTED and
+       "dictationPrefix + recognized" in CONNECTED,
+       "dictation fills editable chat text from a dedicated user button")
+ensure("if next != .active { dictation.stop() }" in CONNECTED and
+       ".onDisappear" in CONNECTED and "dictation.stop()" in CONNECTED,
+       "dictation stops on app background and navigating away")
+ensure("!dictation.isListening" in CONNECTED and
+       "queuedRequest != nil || dictation.isListening" in CONNECTED,
+       "send requires a distinct tap after dictation ends")
+ensure("await dictation.start()" in CONNECTED and
+       ".disabled(working || queuedRequest != nil || !auth.signedIn" in CONNECTED,
+       "microphone cannot start before an authenticated and prepared app workspace")
+
 ensure("let verifiedTasks: Int?" in CLIENT and "let totalTasks: Int?" in CLIENT and
        "let overnightSummary: String?" in CLIENT, "read-only work counts and overnight summary decode even with older gateways")
 ensure("recordedReviewURL" in CLIENT and 'parts.host == "github.com"' in CLIENT and
