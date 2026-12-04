@@ -56,6 +56,8 @@ required = {
     "homeDevelopmentPulse", "homeDevelopmentLabel", "homeDevelopmentDetail", "homeDevelopmentStatus",
     "homeDevelopmentProgress", "homeDevelopmentBar", "homeDevelopmentCount",
     "homeDevelopmentSetup", "homeDevelopmentSetupText", "homeDevelopmentReview",
+    "homeDevelopmentSetupDetails", "homeDevelopmentSetupInstructions", "homeDevelopmentSetupRefresh",
+    "homeDevelopmentSource", "homeDevelopmentSourceVerify", "homeDevelopmentSourceStatus",
     "homeMissionPulse", "homeMissionLabel", "homeMissionStatus", "homeMissionProgress",
     "homeMissionBar", "homeMissionCount",
     "chatText", "voiceInputButton", "voiceReadToggle", "voiceReplayButton", "voiceTestButton", "voiceCopyDiagnostics", "voiceDiagnosticStatus",
@@ -273,6 +275,21 @@ assert "trustedReviewUrl(" in JS and "github\\.com" in JS, "Review links are lim
 assert 'id="homeDevelopmentProgress"' in HTML and 'id="homeMissionProgress"' in HTML
 assert 'id="homeDevelopmentReview"' in HTML and 'rel="noopener noreferrer"' in HTML
 assert "setup = ProjectSetupReadiness.Evaluate(p, ai.IsConfigured)" in SERVER, "Readiness comes from server facts"
+assert 'id="homeDevelopmentSetupDetails"' in HTML and 'id="homeDevelopmentSetupRefresh"' in HTML
+assert "developmentSetupInstruction(" in JS and "homeDevelopmentSetupInstructions').textContent" in JS, "Actionable setup must render as inert text"
+assert "const projects = await api('/api/projects')" in JS and "No work was started." in JS, "Setup refresh must read only"
+assert "Add repository to GitHub write allowlist" in JS and "ARCHER_GITHUB_WRITE_REPOS" in JS
+assert "ARCHER_REPO_" in JS and "_READ_TOKEN" in JS and "_WRITE_TOKEN" in JS, "Owner sees exact scoped credential variable names"
+assert 'id="homeDevelopmentSourceVerify"' in HTML and 'Verify GitHub source' in HTML
+assert "app.MapGet(\"/api/projects/{id:guid}/verify-source\"" in SERVER, "Read-only source preflight exists"
+source_route = SERVER.split('app.MapGet("/api/projects/{id:guid}/verify-source"',1)[1].split('app.MapPost("/api/projects"',1)[0]
+assert "LocalDevelopmentRequest(context)" in source_route, "GitHub source preflight must be owner-local"
+assert "fresh: true" in source_route and "ProjectPolicy.Eligible(project" in source_route, "Report exact default-branch inventory and configured source roots"
+assert "ci.ReadyAsync(project, ct)" in source_route, "Check independent workflow activation, not arbitrary generated tests"
+assert "PlanDevelopmentAsync" not in source_route and "ArmAsync" not in source_route and "GitHubDraftPrPublisher" not in source_route, "Preflight must not spend, write or enable coding"
+assert "api('/api/projects/' + project.id + '/verify-source')" in JS, "Source check starts only after owner button click"
+
+
 
 assert "developmentNeedsRefresh(appState.data)" in JS, "Active coding assignments should auto-refresh from read-only state"
 assert "api('/api/state').then(data => { appState.data = data; render(); })" in JS, "Live coding progress must not invoke an AI model or mutate work"
