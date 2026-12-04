@@ -67,8 +67,14 @@ public static class ConversationDraftReviewStatus
         else if (batch.Tasks.Any(t => t.Status is "Editing" or "Publishing"))
             detail = "My authorized coding worker is updating the draft. " + progress + " so far.";
         else if (total > 0 && completed == total)
-            detail = "The development worker recorded the draft as ready for owner review, with " +
-                     progress + ". That is CI evidence, not confirmation every requested change is complete.";
+            detail = batch.DeliverableStatus == "Missing evidence"
+                ? "CI passed but the requested deliverable checklist needs attention: " +
+                  (batch.DeliverableDetail ?? "Review the recorded evidence.") + " " + progress + "."
+                : batch.DeliverableStatus == "Evidence checked"
+                ? "The development worker checked its requested artifacts and CI for " + progress +
+                  ". This still needs your functional review before merging."
+                : "CI passed for " + progress +
+                  ", but the requested deliverables have not all been audited. Review the PR before merging.";
         else if (batch.Armed)
             detail = "The authorized development batch is queued. " + progress + " so far.";
         else
