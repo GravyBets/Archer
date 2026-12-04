@@ -186,6 +186,10 @@ function latestDevelopmentPulse(data) {
         status = 'Checking code'; tone = 'active';
       } else if (states.some(s => s === 'Editing' || s === 'Publishing')) {
         status = 'Writing code'; tone = 'active';
+      } else if (objective.continuous && objective.planningState === 'Reassessment queued') {
+        status = 'Owner revision queued'; tone = 'queued';
+      } else if (objective.continuous && objective.planningState === 'Planning') {
+        status = 'Planning owner revision'; tone = 'active';
       } else if (states.length && states.every(s => s === 'Verified')) {
         status = 'Draft ready for review'; tone = 'ready';
       } else if (batch?.armed) {
@@ -275,6 +279,10 @@ function renderDevelopmentPulse(data) {
   const identity = (pulse?.repository || '') + '/' + (recordedBatch || '');
   if (feedback.dataset.identity !== identity) {
     feedback.dataset.identity = identity;
+    appState.ownerReview = null;
+    $('homeOwnerRevision').hidden = true;
+    $('homeOwnerRevisionTests').checked = false;
+    $('homeOwnerRevisionAuthorize').disabled = true;
     $('homeOwnerFeedbackStatus').textContent = 'No review comments checked yet.';
     $('homeOwnerFeedbackBody').hidden = true;
     $('homeOwnerFeedbackBody').textContent = '';
@@ -488,9 +496,50 @@ $('homeOwnerFeedbackCheck').addEventListener('click', async () => {
     const reviewFound = result.status === 'review-requested' && typeof result.body === 'string';
     body.textContent = reviewFound ? result.body.slice(0, 3000) : '';
     body.hidden = !reviewFound;
+    const reviewIdentity = reviewFound && Number.isSafeInteger(result.commentId) &&
+      /^[a-fA-F0-9]{40}$/.test(result.headSha || '') &&
+      project.repository.toLowerCase() === 'gravybets/geoshift';
+    appState.ownerReview = reviewIdentity ? {
+      projectId: project.id, batchId, commentId: result.commentId,
+      headSha: result.headSha
+    } : null;
+    $('homeOwnerRevision').hidden = !reviewIdentity;
+    $('homeOwnerRevisionTests').checked = false;
+    $('homeOwnerRevisionAuthorize').disabled = true;
   } catch {
     status.textContent = 'Could not retrieve owner feedback. No changes or paid work started.';
   } finally {
+    button.disabled = false;
+  }
+});
+$('homeOwnerRevisionTests').addEventListener('change', () => {
+  $('homeOwnerRevisionAuthorize').disabled =
+    !$('homeOwnerRevisionTests').checked || !appState.ownerReview;
+});
+$('homeOwnerRevisionAuthorize').addEventListener('click', async () => {
+  const approval = appState.ownerReview;
+  const button = $('homeOwnerRevisionAuthorize');
+  if (!approval || button.disabled || !$('homeOwnerRevisionTests').checked ||
+      latestDevelopmentPulse(appState.data)?.batch?.id !== approval.batchId) return;
+  button.disabled = true;
+  try {
+    const response = await api('/api/projects/' + approval.projectId +
+      '/batches/' + approval.batchId + '/authorize-owner-revision', {
+        method: 'POST',
+        body: JSON.stringify({
+          confirm: true,
+          allowAdditiveRegressionTest: true,
+          commentId: approval.commentId,
+          expectedHeadSha: approval.headSha
+        })
+      });
+    appState.ownerReview = null;
+    $('homeOwnerRevision').hidden = true;
+    await refresh();
+    notice(response.message || 'One review revision queued. No merge or deployment authorized.');
+  } catch (error) {
+    $('homeOwnerFeedbackStatus').textContent =
+      'Revision not queued: ' + (error.message || 'check authorizations and refresh comment');
     button.disabled = false;
   }
 });

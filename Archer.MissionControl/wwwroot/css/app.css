@@ -805,3 +805,19 @@
   flex:1 0 100%;margin:1px 0 6px;padding:9px 11px;border:1px solid #34525e;
   border-radius:8px;background:#101f2b;color:#d4e2e9;
   white-space:pre-wrap;overflow-wrap:anywhere;max-height:250px;overflow-y:auto}
+
+
+/* A second, explicit owner action is required before spending on a
+   review-driven revision; GitHub comments alone have no execution authority. */
+.archer-home .archer-owner-revision{display:flex;flex-direction:column;gap:9px;
+  flex:1 0 100%;padding:10px 12px;border:1px solid #406b74;border-radius:9px;
+  background:#0e2730;color:#c5dbe0}
+.archer-home .archer-owner-revision[hidden]{display:none!important}
+.archer-home .archer-owner-revision label{display:flex;gap:8px;align-items:flex-start;
+  font-size:11px;line-height:1.55;cursor:pointer}
+.archer-home .archer-owner-revision label input{accent-color:#41c3ac;margin-top:3px}
+.archer-home .archer-owner-revision button{align-self:flex-start;border-radius:8px;
+  background:#37a99b;color:#041d20;padding:9px 13px;border:0;
+  font:inherit;font-weight:750;cursor:pointer}
+.archer-home .archer-owner-revision button:disabled{opacity:.5;cursor:default}
+.archer-home .archer-owner-revision span{font-size:10px;color:#aac1c8}

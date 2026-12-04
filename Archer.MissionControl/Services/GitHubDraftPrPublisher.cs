@@ -159,7 +159,8 @@ public sealed class GitHubDraftPrPublisher(HttpClient client)
             proposal.Files.Count(f => f.IsRegressionTest) > 1 || proposal.Files.All(f => f.IsRegressionTest) ||
             proposal.Files.Sum(f => (long)f.ProposedContent.Length) > ProjectPolicy.MaxGeneratedCharacters ||
             proposal.Files.Select(f => f.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() != proposal.Files.Count ||
-            proposal.Files.Any(f => f.ProposedContent.Length is < 1 or > 12000 ||
+            proposal.Files.Any(f => f.ProposedContent.Length < 1 ||
+                f.ProposedContent.Length > ProjectPolicy.MaxEditableCharacters(project.Repository, f.Path) ||
                 (f.IsRegressionTest ? !f.IsNew || !ProjectPolicy.NewRegressionAllowed(project, f.Path) || f.ExpectedBlobSha.Length != 0 :
                     !ProjectPolicy.IsApplicationPath(f.Path) || !ProjectPolicy.InSourceRoot(project, f.Path) ||
                     (f.IsNew ? !ProjectPolicy.NewSourceAllowed(project, f.Path) || f.ExpectedBlobSha.Length != 0 :
@@ -265,6 +266,44 @@ public sealed class GitHubDraftPrPublisher(HttpClient client)
         proposal.PublishedHeadSha = actualHead;
         proposal.PullRequestNumber = number;
         return (url!, branch);
+    }
+
+    // Correct metadata only after the worker independently verifies the
+    // *new* exact PR head. This does not approve, merge or deploy anything.
+    public async Task UpdateVerifiedReviewDescriptionAsync(
+        ManagedProject project, DevelopmentBatch batch, CancellationToken ct)
+    {
+        if (!ProjectPolicy.ValidRepository(project.Repository) ||
+            SelfDevelopmentPolicy.IsSelf(project.Repository) || project.Paused ||
+            batch.ProjectId != project.Id || batch.Armed ||
+            batch.ReviewCommentIds.Count != 1 || batch.Tasks.Count == 0 ||
+            batch.Tasks.Any(t => t.Status != "Verified") ||
+            batch.WorkspacePullRequestNumber is not > 0 ||
+            batch.WorkspaceHeadSha is not { } head ||
+            !SandboxPolicy.IsHead(head) ||
+            batch.WorkspaceBranch is not { } branch ||
+            batch.Tasks.Last().Proposal is not { } proposal ||
+            proposal.PublishedHeadSha != head || proposal.PullRequestNumber != batch.WorkspacePullRequestNumber ||
+            proposal.BranchName != branch || proposal.WorkspacePullRequestNumber != batch.WorkspacePullRequestNumber)
+            throw new DraftPublicationException("Verified revision metadata does not match the recorded draft.");
+
+        var api = "https://api.github.com/repos/" + project.Repository;
+        await ConfirmWorkspacePullAsync(api, project, proposal, branch, head, ct);
+        var files = batch.Tasks.SelectMany(t => t.Proposal?.Files ?? [])
+            .Select(f => f.Path).Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal)
+            .Take(12).ToArray();
+        var body = "## Archer draft — owner-requested revision, review required\n\n" +
+            "This is the same draft PR, updated following an explicit owner review of comment #" +
+            batch.ReviewCommentIds[0] + ". No automatic approval, merge or deployment.\n\n" +
+            "**Recorded source files modified across the draft:**\n" +
+            string.Join("\n", files.Select(x => "- `" + x + "`")) + "\n\n" +
+            "**Independent verification:** The configured GitHub Actions workflow's required build " +
+            "and test steps passed for the exact current draft head `" + head + "`. " +
+            "This is not proof of production behavior or a deploy.\n\n" +
+            "Review the diff and CI run again before any owner-approved merge.";
+        using var _ = await RequestAsync(HttpMethod.Patch,
+            api + "/pulls/" + batch.WorkspacePullRequestNumber,
+            new { body }, ct);
     }
 
     private async Task ConfirmWorkspacePullAsync(string api, ManagedProject project, CodeProposal proposal,

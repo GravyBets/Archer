@@ -59,6 +59,7 @@ required = {
     "homeDevelopmentSetupDetails", "homeDevelopmentSetupInstructions", "homeDevelopmentSetupRefresh",
     "homeDevelopmentSource", "homeDevelopmentSourceVerify", "homeDevelopmentSourceStatus",
     "homeOwnerFeedback", "homeOwnerFeedbackCheck", "homeOwnerFeedbackStatus", "homeOwnerFeedbackBody",
+    "homeOwnerRevision", "homeOwnerRevisionTests", "homeOwnerRevisionAuthorize",
     "homeMissionPulse", "homeMissionLabel", "homeMissionStatus", "homeMissionProgress",
     "homeMissionBar", "homeMissionCount",
     "chatText", "voiceInputButton", "voiceReadToggle", "voiceReplayButton", "voiceTestButton", "voiceCopyDiagnostics", "voiceDiagnosticStatus",
@@ -294,6 +295,14 @@ review_route = SERVER.split('app.MapGet("/api/projects/{id:guid}/batches/{batchI
 assert "LocalDevelopmentRequest(context)" in review_route, "Review inbox must be loopback-owner only"
 assert "PlanDevelopmentAsync" not in review_route and "ArmAsync" not in review_route and "PublishWorkspaceAsync" not in review_route, "Review check never triggers paid work or PR writes"
 assert "homeOwnerFeedbackCheck" in JS and "owner-feedback" in JS and "homeOwnerFeedbackBody').textContent" in JS, "Owner feedback must be read-only and rendered as text"
+assert 'id="homeOwnerRevisionTests"' in HTML and 'id="homeOwnerRevisionAuthorize"' in HTML, "Review revision requires separate owner opt-in"
+assert 'app.MapPost("/api/projects/{id:guid}/batches/{batchId:guid}/authorize-owner-revision"' in SERVER, "Owner review approval route must be exact-project/PR scoped"
+revision_route = SERVER.split('app.MapPost("/api/projects/{id:guid}/batches/{batchId:guid}/authorize-owner-revision"',1)[1].split('app.MapPost("/api/projects"',1)[0]
+assert "LocalDevelopmentRequest(context)" in revision_route and "request.Confirm" in revision_route and "request.AllowAdditiveRegressionTest" in revision_route, "Review authorization must be deliberate and owner-local"
+assert "ci.InspectAsync(project, published, ct, requireDraft: true)" in revision_route and "feedback.LatestAsync(project, batch, ct)" in revision_route, "Approval must revalidate real owner comment, draft head and CI"
+assert "OwnerDraftRevisionPolicy.TryAuthorize" in revision_route and "PublishWorkspaceAsync" not in revision_route, "Approval only queues bounded work; worker owns source publication"
+assert "allowAdditiveRegressionTest: true" in JS and "expectedHeadSha: approval.headSha" in JS, "Browser must send explicit test scope and immutable expected head"
+
 
 
 

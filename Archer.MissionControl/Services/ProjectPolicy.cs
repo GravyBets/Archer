@@ -58,8 +58,20 @@ public static class ProjectPolicy
     public static bool NewFileAllowed(ManagedProject project, string path) =>
         NewSourceAllowed(project, path) || NewRegressionAllowed(project, path);
 
+    // GeoShift's actual /analyze component is larger than the original
+    // generic 9 KB preview budget. Restrict the exception to this one
+    // existing approved application file: not tests, auth, config or CI.
+    public static bool ExtendedGeoShiftConverter(string repository, string path) =>
+        repository.Equals("GravyBets/GeoShift", StringComparison.OrdinalIgnoreCase) &&
+        path == "GeoShift.Web/Components/Pages/Analyze.razor";
+    public static int MaxSourceBytes(string repository, string path) =>
+        ExtendedGeoShiftConverter(repository, path) ? 18_000 : 9_000;
+    public static int MaxEditableCharacters(string repository, string path) =>
+        ExtendedGeoShiftConverter(repository, path) ? 18_000 : 12_000;
+
     public static bool Eligible(ManagedProject project, string path, long size) =>
-        size is > 0 and <= 9000 && IsApplicationPath(path) && SelfDevelopmentPolicy.CanEdit(project.Repository, path) &&
+        size > 0 && size <= MaxSourceBytes(project.Repository, path) &&
+        IsApplicationPath(path) && SelfDevelopmentPolicy.CanEdit(project.Repository, path) &&
         project.SourceRoots.Any(root => path.StartsWith(root + "/", StringComparison.Ordinal));
 
     public static ManagedProject Register(RegisterProjectRequest input)
