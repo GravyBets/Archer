@@ -770,7 +770,8 @@ var ownerDraftMessage = "Archer, good first pass. Please revise this draft PR be
     "Show size limits on /analyze, add a regression test, and correct the PR description.";
 Check(ConversationDraftReviewStatus.IsRequest(ownerDraftMessage) &&
     ConversationDraftReviewStatus.IsRequest("What's the status of draft PR #5?") &&
-    !ConversationDraftReviewStatus.IsRequest("Good morning Archer"),
+    !ConversationDraftReviewStatus.IsRequest("Good morning Archer") &&
+    !ConversationDraftReviewStatus.IsRequest("Please review my dating profile draft"),
     "direct owner review and PR-status requests route to the grounded worker status");
 var inReview = new DevelopmentTask { Instruction = "Owner-approved review revision",
     Status = "Testing" };
