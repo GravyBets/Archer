@@ -551,6 +551,7 @@ var phoneBatch = new DevelopmentBatch
 {
     ProjectId = phoneProject.Id, ObjectiveId = phoneObjective.Id,
     Armed = false, WorkspacePullRequestNumber = 42,
+    DeliverableStatus = "Evidence checked",
     Tasks = [new DevelopmentTask { Status = "Verified" }, new DevelopmentTask { Status = "Verified" }]
 };
 phoneOverviewState.DevelopmentBatches.Add(phoneBatch);
@@ -764,6 +765,81 @@ Check(System.Text.Json.JsonSerializer.Deserialize<DevelopmentBatch>(
     System.Text.Json.JsonSerializer.Serialize(reviewBatch))?.ReviewCommentIds.Single() == 7417338505L,
     "owner review authorization identity survives restart without replay");
 
+// Owner deliverable evidence must not be inferred from green CI. GeoShift
+// PR #5 originally had three changed source files and zero new regression
+// tests despite the owner explicitly requesting one.
+var threePartReview = "Owner review: 1. Display limits on /analyze. 2. Add a regression test " +
+    "for the XML character-limit failure. 3. Correct the PR description.";
+var evidenceProject = ProjectPolicy.Register(GeoShiftConversationSetup.Profile());
+evidenceProject.RegressionTestRoots.Add("GeoShift.Tests");
+var evidenceBatch = new DevelopmentBatch { ProjectId = evidenceProject.Id };
+var sourceProposal = new CodeProposal {
+    Files = [
+        new CodeProposalFile {
+            Path = "GeoShift.Core/Services/KmlCsvConverter.cs",
+            OriginalContent = "old converter", ProposedContent = "changed converter"
+        },
+        new CodeProposalFile {
+            Path = "GeoShift.Web/Components/Pages/Analyze.razor",
+            OriginalContent = "old converter page", ProposedContent = "updated converter page"
+        },
+        new CodeProposalFile {
+            Path = "GeoShift.Web/Components/Pages/Home.razor",
+            OriginalContent = "old home page", ProposedContent = "updated home page"
+        }
+    ]
+};
+evidenceBatch.Tasks.Add(new DevelopmentTask { Status = "Verified", Proposal = sourceProposal });
+var missingRegression = DevelopmentDeliverableGate.Check(evidenceProject, threePartReview, evidenceBatch);
+Check(!missingRegression.EvidencePresent &&
+    missingRegression.MetadataUpdateRequired &&
+    missingRegression.Detail.Contains("requested new regression test was not published"),
+    "owner-requested regression must be present even when all code tasks and CI pass");
+Check(DevelopmentDeliverableGate.RequiresRegression(threePartReview) &&
+    !DevelopmentDeliverableGate.RequiresRegression("Run the existing regression tests") &&
+    !DevelopmentDeliverableGate.RequiresRegression("Improve the testability of the code"),
+    "require a NEW test only from an explicit create/add instruction");
+var incompletePlan = new ProjectPlanDraft {
+    Summary = "Update converter guidance",
+    Tasks = [new ProjectPlanTaskDraft {
+        Title = "UI guidance", Description = "Show limits",
+        Paths = ["GeoShift.Web/Components/Pages/Analyze.razor"]
+    }]
+};
+try {
+    DevelopmentDeliverableGate.RequirePlannedEvidence(evidenceProject, threePartReview, incompletePlan);
+    throw new Exception("The missing-test plan was accepted");
+}
+catch (InvalidOperationException) {
+    Check(true, "planner fails closed if a requested regression test is absent");
+}
+incompletePlan.Tasks[0].NewPaths.Add("GeoShift.Tests/ArcherXmlCharacterLimitTests.cs");
+DevelopmentDeliverableGate.RequirePlannedEvidence(evidenceProject, threePartReview, incompletePlan);
+Check(true, "authorized additive regression path satisfies the planning evidence gate");
+sourceProposal.Files.Add(new CodeProposalFile {
+    Path = "GeoShift.Tests/ArcherXmlCharacterLimitTests.cs",
+    IsNew = true, IsRegressionTest = true,
+    OriginalContent = "", ProposedContent = "[Fact] public void XmlLimitTest() {}"
+});
+var structurallyComplete = DevelopmentDeliverableGate.Check(evidenceProject, threePartReview, evidenceBatch);
+Check(structurallyComplete.EvidencePresent && structurallyComplete.MetadataUpdateRequired &&
+    structurallyComplete.Detail.Contains("regression-test file recorded") &&
+    structurallyComplete.Detail.Contains("converter-page change recorded") &&
+    structurallyComplete.Detail.Contains("functional correctness"),
+    "recorded exact source changes and additive regression are necessary, never sufficient for semantic acceptance");
+sourceProposal.Files.RemoveAt(1); // Remove Analyze.razor to isolate missing UI artifact.
+Check(!DevelopmentDeliverableGate.Check(evidenceProject, threePartReview, evidenceBatch).EvidencePresent &&
+      DevelopmentDeliverableGate.Check(evidenceProject, threePartReview, evidenceBatch).Detail
+        .Contains("requested /analyze converter-page change"),
+    "owner-requested converter page must have real modified-file evidence");
+Check(DevelopmentDeliverableGate.Check(evidenceProject,
+    "Improve existing code and run tests", evidenceBatch).EvidencePresent,
+    "unspecified requirements do not fabricate missing obligations");
+Check(new DevelopmentBatch().DeliverableStatus == "Not assessed" &&
+    System.Text.Json.JsonSerializer.Deserialize<DevelopmentBatch>(
+        System.Text.Json.JsonSerializer.Serialize(new DevelopmentBatch()))?.DeliverableStatus == "Not assessed",
+    "old batches stay unaudited, and the evidence status survives persistence");
+
 // The owner's actual follow-up on GeoShift draft #5 previously fell through
 // to the generic AI, which falsely denied code access while the worker ran.
 var ownerDraftMessage = "Archer, good first pass. Please revise this draft PR before we merge it. " +
@@ -784,6 +860,10 @@ Check(checkingReply.Contains("1 of 2 coding tasks verified") &&
     !checkingReply.Contains("no repository access"),
     "review chat reports real in-flight CI and existing draft without a false capability denial");
 inReview.Status = "Verified";
+var unauditedReply = ConversationDraftReviewStatus.Answer(revisionState, ownerDraftMessage);
+Check(unauditedReply.Contains("deliverables have not all been audited"),
+    "fully CI-verified but unaudited code never claims that all deliverables are ready");
+reviewBatch.DeliverableStatus = "Evidence checked";
 var readyReply = ConversationDraftReviewStatus.Answer(revisionState, ownerDraftMessage);
 Check(readyReply.Contains("ready for owner review") &&
     readyReply.Contains("2 of 2 coding tasks verified") &&

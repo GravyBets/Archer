@@ -64,6 +64,8 @@ public static class OwnerDraftRevisionPolicy
         batch.ResumeAfterRestart = false;
         batch.AttemptsRemaining = 0; // the bounded planner assigns a fresh allowance
         batch.ReviewCommentIds.Add(commentId);
+        batch.DeliverableStatus = "Not assessed";
+        batch.DeliverableDetail = "Owner-authorized revision in progress; previous CI evidence does not prove these new deliverables.";
         return true;
     }
 }

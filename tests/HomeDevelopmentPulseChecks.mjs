@@ -62,10 +62,15 @@ assert.equal(latest(state).status,'Checking code');
 assert.equal(needs(state),true);
 batch.armed=false;
 batch.tasks[0].status='Verified';
-assert.equal(latest(state).status,'Draft ready for review');
+assert.equal(latest(state).status,'CI passed · deliverables not audited');
+batch.deliverableStatus='Evidence checked';
+batch.deliverableDetail='CI passed; structural evidence recorded. Owner functional review required.';
+assert.equal(latest(state).status,'CI passed · draft ready for owner review');
 assert.equal(needs(state),false);
 render(state);
 assert.equal(elt('homeDevelopmentPulse').dataset.tone,'ready');
+assert.match(elt('homeDevelopmentAudit').textContent,/Owner functional review required/);
+assert.equal(elt('homeDevelopmentAudit').hidden,false);
 
 batch.tasks[0].status='Blocked';
 assert.equal(latest(state).status,'Needs attention');
@@ -129,12 +134,27 @@ assert.equal(elt('homeDevelopmentReview').hidden,true);
 // the registered repository and the exact GitHub pull request path.
 const task=completeState.developmentBatches[0].tasks;
 task.forEach(t=>t.status='Verified');
+completeState.developmentBatches[0].deliverableStatus='Evidence checked';
 task[2].proposal={pullRequestUrl:'https://github.com/GravyBets/GeoShift/pull/120'};
 render(completeState);
 assert.equal(elt('homeDevelopmentBar').style.width,'100%');
-assert.equal(elt('homeDevelopmentStatus').textContent,'Draft ready for review');
+assert.equal(elt('homeDevelopmentStatus').textContent,'CI passed · draft ready for owner review');
 assert.equal(elt('homeDevelopmentReview').hidden,false);
 assert.equal(elt('homeDevelopmentReview').href,'https://github.com/GravyBets/GeoShift/pull/120');
+completeState.developmentBatches[0].deliverableStatus='Missing evidence';
+completeState.developmentBatches[0].deliverableDetail='Requested regression test was not published.';
+render(completeState);
+assert.equal(elt('homeDevelopmentStatus').textContent,'Requested deliverables need attention');
+assert.equal(elt('homeDevelopmentPulse').dataset.tone,'alert');
+assert.match(elt('homeDevelopmentAudit').textContent,/regression test was not published/);
+assert.equal(elt('homeDevelopmentReview').hidden,false,
+  'owner can still inspect a PR with missing deliverables');
+completeState.developmentBatches[0].deliverableStatus='Not assessed';
+render(completeState);
+assert.equal(elt('homeDevelopmentStatus').textContent,'CI passed · deliverables not audited');
+assert.equal(elt('homeDevelopmentReview').hidden,false);
+completeState.developmentBatches[0].deliverableStatus='Evidence checked';
+completeState.developmentBatches[0].deliverableDetail='';
 assert.equal(reviewUrl('GravyBets/GeoShift',{tasks:[{proposal:{
   pullRequestUrl:'https://evil.example.net/GravyBets/GeoShift/pull/12'}}]}),null);
 assert.equal(reviewUrl('GravyBets/GeoShift',{tasks:[{proposal:{

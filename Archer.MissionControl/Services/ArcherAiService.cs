@@ -177,6 +177,7 @@ public sealed class ArcherAiService(
             return plan;
         }
         ProjectPolicy.ValidatePlan(plan, eligiblePaths, project, allPaths);
+        DevelopmentDeliverableGate.RequirePlannedEvidence(project, objective, plan);
         return plan!;
     }
 

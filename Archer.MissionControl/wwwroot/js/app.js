@@ -180,7 +180,9 @@ function latestDevelopmentPulse(data) {
       const states = (Array.isArray(batch?.tasks) ? batch.tasks : []).map(t => t.status);
       let status = 'Saved, not started', tone = 'idle';
       if (objective.acceptedAtUtc) { status = 'Accepted'; tone = 'done'; }
-      else if (states.includes('Blocked') || objective.planningState === 'Blocked') {
+      else if (batch?.deliverableStatus === 'Missing evidence') {
+        status = 'Requested deliverables need attention'; tone = 'alert';
+      } else if (states.includes('Blocked') || objective.planningState === 'Blocked') {
         status = 'Needs attention'; tone = 'alert';
       } else if (states.includes('Testing')) {
         status = 'Checking code'; tone = 'active';
@@ -191,7 +193,12 @@ function latestDevelopmentPulse(data) {
       } else if (objective.continuous && objective.planningState === 'Planning') {
         status = 'Planning owner revision'; tone = 'active';
       } else if (states.length && states.every(s => s === 'Verified')) {
-        status = 'Draft ready for review'; tone = 'ready';
+        status = batch?.deliverableStatus === 'Evidence checked'
+          ? 'CI passed · draft ready for owner review'
+          : batch?.deliverableStatus === 'Metadata pending'
+          ? 'CI passed · checking PR description'
+          : 'CI passed · deliverables not audited';
+        tone = batch?.deliverableStatus === 'Metadata pending' ? 'active' : 'ready';
       } else if (batch?.armed) {
         status = 'Queued for coding'; tone = 'queued';
       } else if (batch) {
@@ -212,6 +219,8 @@ function latestDevelopmentPulse(data) {
         batch, repository: String(project.repository || ''),
         completed: states.filter(s => s === 'Verified').length, total: states.length,
         planning: objective.planningState === 'Planning',
+        auditStatus: String(batch?.deliverableStatus || 'Not assessed'),
+        auditDetail: String(batch?.deliverableDetail || ''),
         reviewUrl: states.length && states.every(s => s === 'Verified')
           ? trustedReviewUrl(project.repository, batch) : null
       };
@@ -264,15 +273,21 @@ function renderDevelopmentPulse(data) {
   $('homeDevelopmentDetail').textContent = pulse?.description ||
     'Tell Archer what to work on in a registered project.';
   $('homeDevelopmentStatus').textContent = pulse?.status || 'IDLE';
+  const audit = $('homeDevelopmentAudit');
+  audit.hidden = !pulse?.auditDetail;
+  audit.textContent = pulse?.auditDetail || '';
   const active = pulse?.tone === 'active';
   paintWorkProgress('homeDevelopment', pulse?.completed || 0, pulse?.total || 0,
     active, Boolean(pulse?.planning));
   const progress = $('homeDevelopmentProgress');
   progress.hidden = !pulse || (!active && pulse.tone !== 'ready' && !(pulse.total > 0));
   const review = $('homeDevelopmentReview');
-  review.hidden = !(pulse?.tone === 'ready' && pulse.reviewUrl);
-  if (!review.hidden) review.href = pulse.reviewUrl;
-  else review.removeAttribute('href');
+  review.hidden = !(pulse?.reviewUrl && pulse?.tone !== 'active');
+  if (!review.hidden) {
+    review.href = pulse.reviewUrl;
+    review.textContent = pulse.auditStatus === 'Evidence checked'
+      ? 'Review CI-passed draft PR' : 'Inspect draft PR and outstanding requirements';
+  } else review.removeAttribute('href');
   const feedback = $('homeOwnerFeedback');
   const recordedBatch = pulse?.batch?.id;
   feedback.hidden = review.hidden || !/^[0-9a-fA-F-]{36}$/.test(recordedBatch || '');
