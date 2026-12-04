@@ -227,6 +227,31 @@ function developmentNeedsRefresh(data) {
     batches.some(b => b.armed || (b.tasks || []).some(t =>
       ['Editing','Publishing','Testing','Repair queued'].includes(t.status)));
 }
+// Safe owner guidance derived exclusively from the server's read-only
+// readiness diagnostics. Never read, echo, copy, or synthesize secret values.
+function developmentSetupInstruction(missing, project) {
+  const repo = /^[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+$/.test(project?.repository || '')
+    ? project.repository : 'the registered repository';
+  const prefix = /^ARCHER_REPO_[A-F0-9]{16}$/.test(project?.credentialPrefix || '')
+    ? project.credentialPrefix : '<repository-scoped prefix shown in Developer>';
+  const help = {
+    'Project is paused': 'Say "Archer, resume ' + (project?.name || 'the project') +
+      ' project" when you are ready. Resuming never reauthorizes an old coding batch.',
+    'Enable project autonomy': 'On your private Archer machine, set ARCHER_PROJECT_AUTONOMY_ENABLED=true and restart Archer.',
+    'Configure the AI API key': 'Set OPENAI_API_KEY securely in Archer\'s private runtime environment. Do not paste it here.',
+    'Enable coding': 'On your private Archer machine, set ARCHER_CODING_ENABLED=true. Review the AI spending limits first.',
+    'Configure scoped GitHub read and write access': 'Create two fine-grained, repository-only GitHub tokens. Set ' +
+      prefix + '_READ_TOKEN and ' + prefix + '_WRITE_TOKEN privately; never commit or paste their values.',
+    'Add repository to GitHub read allowlist': 'Add ' + repo +
+      ' to comma-separated ARCHER_GITHUB_ALLOWLIST in Archer\'s private environment.',
+    'Add repository to GitHub write allowlist': 'Add ' + repo +
+      ' to comma-separated ARCHER_GITHUB_WRITE_REPOS, then restart Archer.',
+    'Configure the required isolated sandbox': 'Provision the isolated rootless Podman verifier described in ARCHER_SANDBOX.md; do not run untrusted generated code on your desktop.',
+    'Enable approved Archer self-development paths': 'For the Archer pilot only: review ARCHER_SELF_DEVELOPMENT.md, the fixed file allowlist, and the ARCHER_SELF_PROJECT_ENABLED gate.'
+  };
+  return help[missing] || missing + ' (check the registered project and Archer configuration).';
+}
+
 function renderDevelopmentPulse(data) {
   const pulse = latestDevelopmentPulse(data);
   const root = $('homeDevelopmentPulse');
@@ -253,6 +278,11 @@ function renderDevelopmentPulse(data) {
   if (needsSetup) {
     $('homeDevelopmentSetupText').textContent = 'Not running: ' + missing.slice(0, 2).join(' · ') +
       (missing.length > 2 ? ' · ' + (missing.length - 2) + ' more checks' : '');
+    $('homeDevelopmentSetupInstructions').textContent = missing
+      .map((item, index) => (index + 1) + '. ' + developmentSetupInstruction(item, readiness))
+      .join('\n\n');
+  } else {
+    $('homeDevelopmentSetupInstructions').textContent = '';
   }
 }
 
@@ -399,6 +429,23 @@ document.addEventListener('click', async event => {
       result => result.message);
   } else if (act.dataset.action === 'retry') {
     await action(() => api(`/api/missions/${id}/tasks/${act.dataset.task}/retry`, { method: 'POST' }), 'Task queued for retry.');
+  }
+});
+// Read-only refresh: this button never changes settings, starts a worker, or
+// submits text to an AI model. It is safe even if coding is not configured.
+$('homeDevelopmentSetupRefresh').addEventListener('click', async () => {
+  const button = $('homeDevelopmentSetupRefresh');
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
+    const projects = await api('/api/projects');
+    appState.projectReadiness = Array.isArray(projects) ? projects : [];
+    renderDevelopmentPulse(appState.data);
+    notice('Development prerequisites rechecked. No work was started.');
+  } catch (error) {
+    notice('Could not refresh development checks: ' + error.message, true);
+  } finally {
+    button.disabled = false;
   }
 });
 $('newMissionButton').addEventListener('click', () => $('missionDialog').showModal());
