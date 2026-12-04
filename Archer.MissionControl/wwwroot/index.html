@@ -70,6 +70,7 @@
                 <span id="homeDevelopmentDetail">Tell Archer what to work on in a registered project.</span>
               </div>
               <span class="archer-work-status" id="homeDevelopmentStatus">IDLE</span>
+              <span class="archer-work-audit" id="homeDevelopmentAudit" hidden></span>
               <div id="homeDevelopmentProgress" class="archer-work-progress" hidden aria-label="Development task verification progress">
                 <div class="archer-work-track"><div id="homeDevelopmentBar" class="archer-work-bar"></div></div>
                 <span id="homeDevelopmentCount" class="archer-work-count"></span>
@@ -84,6 +85,16 @@
                 </details>
               </div>
               <a id="homeDevelopmentReview" class="archer-work-review" href="#" target="_blank" rel="noopener noreferrer" hidden>Review verified draft PR</a>
+              <div id="homeOwnerFeedback" class="archer-owner-feedback" hidden>
+                <button id="homeOwnerFeedbackCheck" type="button" data-allow-busy="true">Check owner review comments</button>
+                <span id="homeOwnerFeedbackStatus" role="status" aria-live="polite">No review comments checked yet.</span>
+                <p id="homeOwnerFeedbackBody" hidden></p>
+                <div id="homeOwnerRevision" class="archer-owner-revision" hidden>
+                  <label><input type="checkbox" id="homeOwnerRevisionTests" /> Authorize one new additive regression test under GeoShift.Tests (existing tests and CI stay protected)</label>
+                  <button type="button" id="homeOwnerRevisionAuthorize" data-allow-busy="true" disabled>Authorize one revision of this draft</button>
+                  <span>May use API credits within configured limits. Rechecks the exact draft head and CI. No merge, deployment or customer contact.</span>
+                </div>
+              </div>
               <div id="homeDevelopmentSource" class="archer-work-source" hidden>
                 <button id="homeDevelopmentSourceVerify" type="button" data-allow-busy="true">Verify GitHub source</button>
                 <span id="homeDevelopmentSourceStatus">Source not checked. Compare the verified commit with your local GeoShift checkout before starting coding.</span>

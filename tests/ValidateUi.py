@@ -57,7 +57,9 @@ required = {
     "homeDevelopmentProgress", "homeDevelopmentBar", "homeDevelopmentCount",
     "homeDevelopmentSetup", "homeDevelopmentSetupText", "homeDevelopmentReview",
     "homeDevelopmentSetupDetails", "homeDevelopmentSetupInstructions", "homeDevelopmentSetupRefresh",
-    "homeDevelopmentSource", "homeDevelopmentSourceVerify", "homeDevelopmentSourceStatus",
+    "homeDevelopmentSource", "homeDevelopmentSourceVerify", "homeDevelopmentSourceStatus", "homeDevelopmentAudit",
+    "homeOwnerFeedback", "homeOwnerFeedbackCheck", "homeOwnerFeedbackStatus", "homeOwnerFeedbackBody",
+    "homeOwnerRevision", "homeOwnerRevisionTests", "homeOwnerRevisionAuthorize",
     "homeMissionPulse", "homeMissionLabel", "homeMissionStatus", "homeMissionProgress",
     "homeMissionBar", "homeMissionCount",
     "chatText", "voiceInputButton", "voiceReadToggle", "voiceReplayButton", "voiceTestButton", "voiceCopyDiagnostics", "voiceDiagnosticStatus",
@@ -288,6 +290,30 @@ assert "fresh: true" in source_route and "ProjectPolicy.Eligible(project" in sou
 assert "ci.ReadyAsync(project, ct)" in source_route, "Check independent workflow activation, not arbitrary generated tests"
 assert "PlanDevelopmentAsync" not in source_route and "ArmAsync" not in source_route and "GitHubDraftPrPublisher" not in source_route, "Preflight must not spend, write or enable coding"
 assert "api('/api/projects/' + project.id + '/verify-source')" in JS, "Source check starts only after owner button click"
+assert "app.MapGet(\"/api/projects/{id:guid}/batches/{batchId:guid}/owner-feedback\"" in SERVER, "Owner feedback is a read-only, exact batch route"
+review_route = SERVER.split('app.MapGet("/api/projects/{id:guid}/batches/{batchId:guid}/owner-feedback"',1)[1].split('app.MapPost("/api/projects"',1)[0]
+assert "LocalDevelopmentRequest(context)" in review_route, "Review inbox must be loopback-owner only"
+assert "PlanDevelopmentAsync" not in review_route and "ArmAsync" not in review_route and "PublishWorkspaceAsync" not in review_route, "Review check never triggers paid work or PR writes"
+assert "homeOwnerFeedbackCheck" in JS and "owner-feedback" in JS and "homeOwnerFeedbackBody').textContent" in JS, "Owner feedback must be read-only and rendered as text"
+assert 'id="homeOwnerRevisionTests"' in HTML and 'id="homeOwnerRevisionAuthorize"' in HTML, "Review revision requires separate owner opt-in"
+assert 'app.MapPost("/api/projects/{id:guid}/batches/{batchId:guid}/authorize-owner-revision"' in SERVER, "Owner review approval route must be exact-project/PR scoped"
+revision_route = SERVER.split('app.MapPost("/api/projects/{id:guid}/batches/{batchId:guid}/authorize-owner-revision"',1)[1].split('app.MapPost("/api/projects"',1)[0]
+assert "LocalDevelopmentRequest(context)" in revision_route and "request.Confirm" in revision_route and "request.AllowAdditiveRegressionTest" in revision_route, "Review authorization must be deliberate and owner-local"
+assert "ci.InspectAsync(project, published, ct, requireDraft: true)" in revision_route and "feedback.LatestAsync(project, batch, ct)" in revision_route, "Approval must revalidate real owner comment, draft head and CI"
+assert "OwnerDraftRevisionPolicy.TryAuthorize" in revision_route and "PublishWorkspaceAsync" not in revision_route, "Approval only queues bounded work; worker owns source publication"
+WORKER = (ROOT.parent / "Services" / "GeoShiftDevelopmentWorker.cs").read_text(encoding="utf-8")
+AI = (ROOT.parent / "Services" / "ArcherAiService.cs").read_text(encoding="utf-8")
+MODELS = (ROOT.parent / "Domain" / "Models.cs").read_text(encoding="utf-8")
+assert "DevelopmentDeliverableGate.Check(" in WORKER, "CI completion checks owner deliverable artifacts"
+assert 'b.DeliverableStatus = !audit.EvidencePresent' in WORKER and '"Missing evidence"' in WORKER, "Deliverable readiness comes from evidence, not only green CI"
+assert "DevelopmentBatchPolicy.CompleteCi(b, t, \"Blocked\"" in WORKER, "Missing requested artifacts fail closed without another paid attempt"
+assert "DeliverableStatus" in MODELS, "Persisted state contains the audit outcome"
+assert "DevelopmentDeliverableGate.RequirePlannedEvidence(" in AI, "Planning rejects omitted explicit regression work"
+assert "homeDevelopmentAudit" in JS and "deliverableStatus === 'Missing evidence'" in JS, "Home UI displays missing deliverables distinctly"
+
+assert "allowAdditiveRegressionTest: true" in JS and "expectedHeadSha: approval.headSha" in JS, "Browser must send explicit test scope and immutable expected head"
+
+
 
 
 

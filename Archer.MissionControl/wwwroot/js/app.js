@@ -180,14 +180,25 @@ function latestDevelopmentPulse(data) {
       const states = (Array.isArray(batch?.tasks) ? batch.tasks : []).map(t => t.status);
       let status = 'Saved, not started', tone = 'idle';
       if (objective.acceptedAtUtc) { status = 'Accepted'; tone = 'done'; }
-      else if (states.includes('Blocked') || objective.planningState === 'Blocked') {
+      else if (batch?.deliverableStatus === 'Missing evidence') {
+        status = 'Requested deliverables need attention'; tone = 'alert';
+      } else if (states.includes('Blocked') || objective.planningState === 'Blocked') {
         status = 'Needs attention'; tone = 'alert';
       } else if (states.includes('Testing')) {
         status = 'Checking code'; tone = 'active';
       } else if (states.some(s => s === 'Editing' || s === 'Publishing')) {
         status = 'Writing code'; tone = 'active';
+      } else if (objective.continuous && objective.planningState === 'Reassessment queued') {
+        status = 'Owner revision queued'; tone = 'queued';
+      } else if (objective.continuous && objective.planningState === 'Planning') {
+        status = 'Planning owner revision'; tone = 'active';
       } else if (states.length && states.every(s => s === 'Verified')) {
-        status = 'Draft ready for review'; tone = 'ready';
+        status = batch?.deliverableStatus === 'Evidence checked'
+          ? 'CI passed · draft ready for owner review'
+          : batch?.deliverableStatus === 'Metadata pending'
+          ? 'CI passed · checking PR description'
+          : 'CI passed · deliverables not audited';
+        tone = batch?.deliverableStatus === 'Metadata pending' ? 'active' : 'ready';
       } else if (batch?.armed) {
         status = 'Queued for coding'; tone = 'queued';
       } else if (batch) {
@@ -208,6 +219,8 @@ function latestDevelopmentPulse(data) {
         batch, repository: String(project.repository || ''),
         completed: states.filter(s => s === 'Verified').length, total: states.length,
         planning: objective.planningState === 'Planning',
+        auditStatus: String(batch?.deliverableStatus || 'Not assessed'),
+        auditDetail: String(batch?.deliverableDetail || ''),
         reviewUrl: states.length && states.every(s => s === 'Verified')
           ? trustedReviewUrl(project.repository, batch) : null
       };
@@ -260,15 +273,35 @@ function renderDevelopmentPulse(data) {
   $('homeDevelopmentDetail').textContent = pulse?.description ||
     'Tell Archer what to work on in a registered project.';
   $('homeDevelopmentStatus').textContent = pulse?.status || 'IDLE';
+  const audit = $('homeDevelopmentAudit');
+  audit.hidden = !pulse?.auditDetail;
+  audit.textContent = pulse?.auditDetail || '';
   const active = pulse?.tone === 'active';
   paintWorkProgress('homeDevelopment', pulse?.completed || 0, pulse?.total || 0,
     active, Boolean(pulse?.planning));
   const progress = $('homeDevelopmentProgress');
   progress.hidden = !pulse || (!active && pulse.tone !== 'ready' && !(pulse.total > 0));
   const review = $('homeDevelopmentReview');
-  review.hidden = !(pulse?.tone === 'ready' && pulse.reviewUrl);
-  if (!review.hidden) review.href = pulse.reviewUrl;
-  else review.removeAttribute('href');
+  review.hidden = !(pulse?.reviewUrl && pulse?.tone !== 'active');
+  if (!review.hidden) {
+    review.href = pulse.reviewUrl;
+    review.textContent = pulse.auditStatus === 'Evidence checked'
+      ? 'Review CI-passed draft PR' : 'Inspect draft PR and outstanding requirements';
+  } else review.removeAttribute('href');
+  const feedback = $('homeOwnerFeedback');
+  const recordedBatch = pulse?.batch?.id;
+  feedback.hidden = review.hidden || !/^[0-9a-fA-F-]{36}$/.test(recordedBatch || '');
+  const identity = (pulse?.repository || '') + '/' + (recordedBatch || '');
+  if (feedback.dataset.identity !== identity) {
+    feedback.dataset.identity = identity;
+    appState.ownerReview = null;
+    $('homeOwnerRevision').hidden = true;
+    $('homeOwnerRevisionTests').checked = false;
+    $('homeOwnerRevisionAuthorize').disabled = true;
+    $('homeOwnerFeedbackStatus').textContent = 'No review comments checked yet.';
+    $('homeOwnerFeedbackBody').hidden = true;
+    $('homeOwnerFeedbackBody').textContent = '';
+  }
   const readiness = appState.projectReadiness.find(p => p.repository === pulse?.repository);
   const remote = $('homeDevelopmentSource');
   remote.hidden = !readiness || !pulse || !/^[0-9a-fA-F-]{36}$/.test(readiness.id || '');
@@ -458,6 +491,73 @@ $('homeDevelopmentSetupRefresh').addEventListener('click', async () => {
 // An explicit read-only verification of real GitHub default-branch files and
 // the independent CI workflow. The owner must compare the commit to their
 // unpublished local edits; this never executes or publishes source.
+// Owner-triggered, read-only GitHub PR comment intake. A comment is data,
+// not permission to spend, rerun coding or change the PR.
+$('homeOwnerFeedbackCheck').addEventListener('click', async () => {
+  const button = $('homeOwnerFeedbackCheck');
+  const pulse = latestDevelopmentPulse(appState.data);
+  const project = appState.projectReadiness.find(p => p.repository === pulse?.repository);
+  const batchId = pulse?.batch?.id;
+  if (button.disabled || !project || !/^[0-9a-fA-F-]{36}$/.test(project.id || '') ||
+      !/^[0-9a-fA-F-]{36}$/.test(batchId || '') || pulse?.tone !== 'ready') return;
+  button.disabled = true;
+  const status = $('homeOwnerFeedbackStatus'), body = $('homeOwnerFeedbackBody');
+  status.textContent = 'Checking the recorded draft and owner comments…';
+  body.hidden = true;
+  try {
+    const result = await api('/api/projects/' + project.id + '/batches/' + batchId + '/owner-feedback');
+    if (latestDevelopmentPulse(appState.data)?.batch?.id !== batchId) return;
+    status.textContent = result.detail || 'Review check finished. No work started.';
+    const reviewFound = result.status === 'review-requested' && typeof result.body === 'string';
+    body.textContent = reviewFound ? result.body.slice(0, 3000) : '';
+    body.hidden = !reviewFound;
+    const reviewIdentity = reviewFound && Number.isSafeInteger(result.commentId) &&
+      /^[a-fA-F0-9]{40}$/.test(result.headSha || '') &&
+      project.repository.toLowerCase() === 'gravybets/geoshift';
+    appState.ownerReview = reviewIdentity ? {
+      projectId: project.id, batchId, commentId: result.commentId,
+      headSha: result.headSha
+    } : null;
+    $('homeOwnerRevision').hidden = !reviewIdentity;
+    $('homeOwnerRevisionTests').checked = false;
+    $('homeOwnerRevisionAuthorize').disabled = true;
+  } catch {
+    status.textContent = 'Could not retrieve owner feedback. No changes or paid work started.';
+  } finally {
+    button.disabled = false;
+  }
+});
+$('homeOwnerRevisionTests').addEventListener('change', () => {
+  $('homeOwnerRevisionAuthorize').disabled =
+    !$('homeOwnerRevisionTests').checked || !appState.ownerReview;
+});
+$('homeOwnerRevisionAuthorize').addEventListener('click', async () => {
+  const approval = appState.ownerReview;
+  const button = $('homeOwnerRevisionAuthorize');
+  if (!approval || button.disabled || !$('homeOwnerRevisionTests').checked ||
+      latestDevelopmentPulse(appState.data)?.batch?.id !== approval.batchId) return;
+  button.disabled = true;
+  try {
+    const response = await api('/api/projects/' + approval.projectId +
+      '/batches/' + approval.batchId + '/authorize-owner-revision', {
+        method: 'POST',
+        body: JSON.stringify({
+          confirm: true,
+          allowAdditiveRegressionTest: true,
+          commentId: approval.commentId,
+          expectedHeadSha: approval.headSha
+        })
+      });
+    appState.ownerReview = null;
+    $('homeOwnerRevision').hidden = true;
+    await refresh();
+    notice(response.message || 'One review revision queued. No merge or deployment authorized.');
+  } catch (error) {
+    $('homeOwnerFeedbackStatus').textContent =
+      'Revision not queued: ' + (error.message || 'check authorizations and refresh comment');
+    button.disabled = false;
+  }
+});
 $('homeDevelopmentSourceVerify').addEventListener('click', async () => {
   const button = $('homeDevelopmentSourceVerify');
   if (button.disabled) return;

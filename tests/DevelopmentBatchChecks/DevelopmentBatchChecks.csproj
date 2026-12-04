@@ -10,6 +10,7 @@
     <Compile Include="../../Archer.MissionControl/Services/CompanionBridge.cs" Link="CompanionBridge.cs" />
     <Compile Include="../../Archer.MissionControl/Domain/Models.cs" Link="Models.cs" />
     <Compile Include="../../Archer.MissionControl/Services/DevelopmentBatchPolicy.cs" Link="DevelopmentBatchPolicy.cs" />
+    <Compile Include="../../Archer.MissionControl/Services/DevelopmentDeliverableGate.cs" Link="DevelopmentDeliverableGate.cs" />
     <Compile Include="../../Archer.MissionControl/Services/GeoShiftCiVerifier.cs" Link="ProjectCiVerifier.cs" />
     <Compile Include="../../Archer.MissionControl/Services/ProjectPolicy.cs" Link="ProjectPolicy.cs" />
     <Compile Include="../../Archer.MissionControl/Services/ProjectGitHubCredentials.cs" Link="ProjectGitHubCredentials.cs" />
@@ -22,6 +23,9 @@
     <Compile Include="../../Archer.MissionControl/Services/ContinuousObjectivePolicy.cs" Link="ContinuousObjectivePolicy.cs" />
     <Compile Include="../../Archer.MissionControl/Services/SelfDevelopmentReview.cs" Link="SelfDevelopmentReview.cs" />
     <Compile Include="../../Archer.MissionControl/Services/ConversationAssignments.cs" Link="ConversationAssignments.cs" />
+    <Compile Include="../../Archer.MissionControl/Services/ConversationDraftReviewStatus.cs" Link="ConversationDraftReviewStatus.cs" />
+    <Compile Include="../../Archer.MissionControl/Services/ProjectReviewFeedbackReader.cs" Link="ProjectReviewFeedbackReader.cs" />
+    <Compile Include="../../Archer.MissionControl/Services/OwnerDraftRevisionPolicy.cs" Link="OwnerDraftRevisionPolicy.cs" />
     <Compile Include="../../Archer.MissionControl/Services/ConversationOperatorControls.cs" Link="ConversationOperatorControls.cs" />
     <Compile Include="../../Archer.MissionControl/Services/ConversationResearch.cs" Link="ConversationResearch.cs" />
     <Compile Include="../../Archer.MissionControl/Services/ConversationResearchResults.cs" Link="ConversationResearchResults.cs" />

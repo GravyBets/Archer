@@ -60,6 +60,9 @@ builder.Services.AddHttpClient<GitHubDraftPrPublisher>(client =>
     client.Timeout = TimeSpan.FromSeconds(45);
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 
+builder.Services.AddHttpClient<ProjectReviewFeedbackReader>(client => client.Timeout = TimeSpan.FromSeconds(20))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+    { AllowAutoRedirect = false, UseCookies = false, UseProxy = false });
 builder.Services.AddHttpClient<ProjectCiVerifier>(client => client.Timeout = TimeSpan.FromSeconds(30))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
     { AllowAutoRedirect = false, UseCookies = false });
@@ -964,8 +967,10 @@ app.MapPost("/api/chat", async Task<IResult> (HttpContext context, ChatRequest r
     {
         var homeLayoutHandled = ConversationHomeLayout.IsLocallyHandled(message);
         var operatorHandled = ConversationOperatorControls.IsRequest(message);
+        var draftReviewHandled = ConversationDraftReviewStatus.IsRequest(message);
         if (request.DirectOwnerInput && LocalDevelopmentRequest(context) &&
-            (homeLayoutHandled || operatorHandled || ConversationAssignments.LooksLikeAssignment(message) ||
+            (homeLayoutHandled || operatorHandled || draftReviewHandled ||
+             ConversationAssignments.LooksLikeAssignment(message) ||
              ConversationAssignments.IsStatusRequest(message) ||
              ConversationResearch.LooksLikeResearch(message) || ConversationResearchResults.IsRequest(message)))
         {
@@ -975,6 +980,8 @@ app.MapPost("/api/chat", async Task<IResult> (HttpContext context, ChatRequest r
                     ? ConversationHomeLayout.Answer(state, message)
                     : operatorHandled
                     ? ConversationOperatorControls.Answer(state, message, ai.IsConfigured, DateTimeOffset.UtcNow)
+                    : draftReviewHandled
+                    ? ConversationDraftReviewStatus.Answer(state, message)
                     : ConversationResearchResults.IsRequest(message)
                     ? ConversationResearchResults.Answer(state, message, request.VoiceMode)
                     : ConversationAssignments.IsStatusRequest(message)
@@ -1037,7 +1044,9 @@ app.MapPost("/api/companion/message", async Task<IResult> (HttpContext context, 
         // owner gateway. Only the same explicit assignment parser may write.
         var homeLayoutHandled = ConversationHomeLayout.IsLocallyHandled(message);
         var operatorHandled = ConversationOperatorControls.IsRequest(message);
-        if (homeLayoutHandled || operatorHandled || ConversationAssignments.LooksLikeAssignment(message) ||
+        var draftReviewHandled = ConversationDraftReviewStatus.IsRequest(message);
+        if (homeLayoutHandled || operatorHandled || draftReviewHandled ||
+            ConversationAssignments.LooksLikeAssignment(message) ||
             ConversationAssignments.IsStatusRequest(message) ||
             ConversationResearch.LooksLikeResearch(message) || ConversationResearchResults.IsRequest(message))
         {
@@ -1047,6 +1056,8 @@ app.MapPost("/api/companion/message", async Task<IResult> (HttpContext context, 
                     ? ConversationHomeLayout.Answer(s, message)
                     : operatorHandled
                     ? ConversationOperatorControls.Answer(s, message, ai.IsConfigured, DateTimeOffset.UtcNow)
+                    : draftReviewHandled
+                    ? ConversationDraftReviewStatus.Answer(s, message)
                     : ConversationResearchResults.IsRequest(message)
                     ? ConversationResearchResults.Answer(s, message, request.VoiceMode)
                     : ConversationAssignments.IsStatusRequest(message)
@@ -1129,6 +1140,74 @@ app.MapGet("/api/projects/{id:guid}/verify-source", async Task<IResult> (
             status = "unavailable",
             detail = "GitHub source could not be verified. Check read permissions, repository allowlist and API limits. No work started."
         });
+    }
+});
+
+// Owner-local review inbox. Confirms exact registered draft and owner
+// GitHub comment identity; no model calls, coding or GitHub writes.
+app.MapGet("/api/projects/{id:guid}/batches/{batchId:guid}/owner-feedback", async Task<IResult> (
+    HttpContext context, Guid id, Guid batchId, JsonFileStore store,
+    ProjectReviewFeedbackReader reader, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    var snapshot = await store.ReadAsync(s => (
+        Project: s.Projects.SingleOrDefault(p => p.Id == id),
+        Batch: s.DevelopmentBatches.SingleOrDefault(b => b.Id == batchId && b.ProjectId == id)), ct);
+    if (snapshot.Project is not { } project || snapshot.Batch is not { } batch)
+        return Results.NotFound();
+    try { return Results.Ok(await reader.LatestAsync(project, batch, ct)); }
+    catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+    catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or
+                               ArgumentException or System.Text.Json.JsonException)
+    {
+        return Results.Ok(new ProjectReviewFeedbackReader.ReviewFeedback(
+            "unavailable", null, null, null, null, null,
+            "Owner review could not be checked. Verify scoped GitHub read access. No work was started."));
+    }
+});
+
+// A GitHub comment is never an executable instruction on its own. The local
+// owner separately confirms one finite, CI-checked revision of a recorded PR.
+app.MapPost("/api/projects/{id:guid}/batches/{batchId:guid}/authorize-owner-revision", async Task<IResult> (
+    HttpContext context, Guid id, Guid batchId, OwnerReviewRevisionRequest request,
+    JsonFileStore store, ProjectReviewFeedbackReader feedback,
+    ProjectCiVerifier ci, ProjectDevelopmentWorker worker, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    if (!request.Confirm || !request.AllowAdditiveRegressionTest ||
+        request.CommentId <= 0 || !SandboxPolicy.IsHead(request.ExpectedHeadSha))
+        return Results.BadRequest(new { error = "Confirm one bounded revision, the matching PR head, and explicit new regression-test authorization." });
+    var snapshot = await store.ReadAsync(s => (
+        Project: s.Projects.SingleOrDefault(p => p.Id == id),
+        Batch: s.DevelopmentBatches.SingleOrDefault(b => b.Id == batchId && b.ProjectId == id)), ct);
+    if (snapshot.Project is not { } project || snapshot.Batch is not { } batch)
+        return Results.NotFound();
+    if (!worker.CanArm(project) || project.Paused)
+        return Results.Conflict(new { error = "Project coding prerequisites are no longer authorized." });
+    try
+    {
+        // Fetch and validate the actual GitHub owner comment, not the text
+        // supplied by a browser or generated by the model.
+        var latest = await feedback.LatestAsync(project, batch, ct);
+        if (latest.Status != "review-requested" || latest.CommentId != request.CommentId ||
+            latest.HeadSha != request.ExpectedHeadSha || latest.Body is null ||
+            batch.Tasks.Last().Proposal is not { } published)
+            return Results.Conflict(new { error = "Owner feedback or immutable draft head changed. Refresh review comments." });
+        if (!await ci.ReadyAsync(project, ct) ||
+            (await ci.InspectAsync(project, published, ct, requireDraft: true)).Status != "Verified")
+            return Results.Conflict(new { error = "Independent CI no longer verifies this exact draft head." });
+        var saved = await store.UpdateAsync(s => OwnerDraftRevisionPolicy.TryAuthorize(
+            s, id, batchId, request.CommentId, latest.Body, request.ExpectedHeadSha,
+            request.AllowAdditiveRegressionTest, DateTimeOffset.UtcNow, worker.CanArm), ct);
+        return saved
+            ? Results.Ok(new { message = "One owner-approved review revision queued for planning on the same draft. Additive regression-test scope approved. No merge or deployment authorized." })
+            : Results.Conflict(new { error = "Revision not authorized. Check project quota, owner approval, original PR status and whether this comment was already processed." });
+    }
+    catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+    catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or
+                               ArgumentException or System.Text.Json.JsonException)
+    {
+        return Results.Conflict(new { error = "Owner PR review or exact-head CI check unavailable. No revision authorized." });
     }
 });
 
@@ -1435,3 +1514,4 @@ static bool LocalDevelopmentRequest(HttpContext context)
 }
 
 record DesktopVoicePauseRequest(double PauseSeconds);
+record OwnerReviewRevisionRequest(bool Confirm, long CommentId, string ExpectedHeadSha, bool AllowAdditiveRegressionTest);

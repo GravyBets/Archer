@@ -264,6 +264,14 @@ public sealed class DevelopmentBatch
     public bool ResumeAfterRestart { get; set; }
     public DateTimeOffset? ExpiresAtUtc { get; set; }
     public int AttemptsRemaining { get; set; }
+    // Original, owner-verified GitHub comment identities used to authorize
+    // bounded amendments. Never automatically replay the same review.
+    public List<long> ReviewCommentIds { get; set; } = [];
+    // CI status is NOT deliverable acceptance. Explicit structural evidence
+    // must be checked on the exact recorded workspace before review-ready.
+    // Older saved batches remain "Not assessed" instead of gaining false proof.
+    public string DeliverableStatus { get; set; } = "Not assessed";
+    public string? DeliverableDetail { get; set; }
     public List<DevelopmentTask> Tasks { get; set; } = [];
 }
 public sealed class DevelopmentTask

@@ -790,3 +790,43 @@
 }
 .archer-home .archer-work-source button:disabled{opacity:.55;cursor:default}
 .archer-home .archer-work-source span{flex:1 1 240px;line-height:1.55}
+
+
+/* Read-only owner review inbox; never interpreted as approval to run code. */
+.archer-home .archer-owner-feedback{display:flex;align-items:center;flex-wrap:wrap;
+  gap:8px 12px;flex:1 0 100%;color:#a4c1d1;font-size:11px;line-height:1.5}
+.archer-home .archer-owner-feedback[hidden],
+.archer-home .archer-owner-feedback p[hidden]{display:none!important}
+.archer-home .archer-owner-feedback button{
+  border:1px solid #476b79;background:#162e3c;color:#b7e9e2;
+  border-radius:7px;padding:7px 10px;font:inherit;font-weight:700;cursor:pointer}
+.archer-home .archer-owner-feedback button:disabled{opacity:.5;cursor:default}
+.archer-home .archer-owner-feedback p{
+  flex:1 0 100%;margin:1px 0 6px;padding:9px 11px;border:1px solid #34525e;
+  border-radius:8px;background:#101f2b;color:#d4e2e9;
+  white-space:pre-wrap;overflow-wrap:anywhere;max-height:250px;overflow-y:auto}
+
+
+/* A second, explicit owner action is required before spending on a
+   review-driven revision; GitHub comments alone have no execution authority. */
+.archer-home .archer-owner-revision{display:flex;flex-direction:column;gap:9px;
+  flex:1 0 100%;padding:10px 12px;border:1px solid #406b74;border-radius:9px;
+  background:#0e2730;color:#c5dbe0}
+.archer-home .archer-owner-revision[hidden]{display:none!important}
+.archer-home .archer-owner-revision label{display:flex;gap:8px;align-items:flex-start;
+  font-size:11px;line-height:1.55;cursor:pointer}
+.archer-home .archer-owner-revision label input{accent-color:#41c3ac;margin-top:3px}
+.archer-home .archer-owner-revision button{align-self:flex-start;border-radius:8px;
+  background:#37a99b;color:#041d20;padding:9px 13px;border:0;
+  font:inherit;font-weight:750;cursor:pointer}
+.archer-home .archer-owner-revision button:disabled{opacity:.5;cursor:default}
+.archer-home .archer-owner-revision span{font-size:10px;color:#aac1c8}
+
+
+/* Explicit owner-deliverable evidence, separate from exact-head CI results. */
+.archer-home .archer-work-audit{
+  flex:1 0 100%;display:block;font-size:11px;line-height:1.55;
+  color:#a8c7d0;overflow-wrap:anywhere;
+}
+.archer-home .archer-work-audit[hidden]{display:none!important}
+.archer-home .archer-work-pulse[data-tone="alert"] .archer-work-audit{color:#e2bd91}

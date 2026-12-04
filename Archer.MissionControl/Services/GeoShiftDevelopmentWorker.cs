@@ -147,15 +147,79 @@ public sealed class ProjectDevelopmentWorker(
             // A transient read failure does not spend money or trigger a repair.
             var verdict = await ci.InspectAsync(project, published, ct);
             if (verdict.Status == "Testing") return;
-            await store.UpdateAsync(s =>
+            var approvedRevisionComplete = await store.UpdateAsync(s =>
             {
                 var b = s.DevelopmentBatches.Single(x => x.Id == active.Id);
                 var t = b.Tasks.Single(x => x.Id == task.Id);
-                DevelopmentBatchPolicy.CompleteCi(b, t, verdict.Status, verdict.Detail);
                 var p = s.Projects.Single(x => x.Id == b.ProjectId);
-                ProjectPolicy.AddMemory(p, "CI evidence", t.Instruction + " | " + t.Status + " | " + verdict.Detail, true);
-                return true;
+                var objective = p.Objectives.SingleOrDefault(o => o.Id == b.ObjectiveId);
+                var finalTask = b.Tasks.All(x => x.Id == t.Id || x.Status == "Verified");
+                // CI verifies a commit, not compliance with every owner request.
+                // At the final task of a batch, check specifically requested
+                // artifacts before reporting a review-ready draft.
+                DevelopmentDeliverableGate.Audit? audit = null;
+                if (verdict.Status == "Verified" && finalTask)
+                {
+                    audit = DevelopmentDeliverableGate.Check(p,
+                        objective?.Description ?? b.Objective, b);
+                    b.DeliverableDetail = audit.Detail;
+                    b.DeliverableStatus = !audit.EvidencePresent
+                        ? "Missing evidence"
+                        : !audit.MetadataUpdateRequired ? "Evidence checked"
+                        : b.ReviewCommentIds.Count == 1 ? "Metadata pending" : "Missing evidence";
+                    if (audit.EvidencePresent && audit.MetadataUpdateRequired &&
+                        b.ReviewCommentIds.Count != 1)
+                        b.DeliverableDetail += " No authorized owner-review metadata correction exists; manually verify and correct the PR description.";
+                }
+                if (audit is { EvidencePresent: false })
+                    DevelopmentBatchPolicy.CompleteCi(b, t, "Blocked",
+                        audit.Detail + " CI passed, but explicit owner deliverables were not evidenced.");
+                else
+                    DevelopmentBatchPolicy.CompleteCi(b, t, verdict.Status, verdict.Detail);
+                ProjectPolicy.AddMemory(p, "CI evidence", t.Instruction + " | " + t.Status + " | " +
+                    verdict.Detail + " | deliverables: " + (b.DeliverableStatus), true);
+                return verdict.Status == "Verified" && b.ReviewCommentIds.Count == 1 &&
+                    b.DeliverableStatus == "Metadata pending" &&
+                    !b.Armed && b.Tasks.All(x => x.Status == "Verified") &&
+                    b.WorkspaceHeadSha == published.PublishedHeadSha;
             }, ct);
+            if (approvedRevisionComplete)
+            {
+                try
+                {
+                    var finalBatch = await store.ReadAsync(s =>
+                        s.DevelopmentBatches.Single(b => b.Id == active.Id), ct);
+                    await publisher.UpdateVerifiedReviewDescriptionAsync(project, finalBatch, ct);
+                    await store.UpdateAsync(s =>
+                    {
+                        var b = s.DevelopmentBatches.Single(b => b.Id == active.Id);
+                        var t = b.Tasks.Single(t => t.Id == task.Id);
+                        if (b.WorkspaceHeadSha != published.PublishedHeadSha ||
+                            t.Status != "Verified" || b.DeliverableStatus != "Metadata pending")
+                            return false;
+                        b.DeliverableStatus = "Evidence checked";
+                        b.DeliverableDetail = (b.DeliverableDetail ?? "") +
+                            " Draft PR description updated after exact-head CI; owner functional review still required.";
+                        t.Detail = (t.Detail ?? "") + " Owner-review draft description updated after exact-head CI.";
+                        return true;
+                    }, ct);
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    logger.LogWarning("Verified review PR description not updated: {Type}", ex.GetType().Name);
+                    await store.UpdateAsync(s =>
+                    {
+                        var b = s.DevelopmentBatches.Single(b => b.Id == active.Id);
+                        var t = b.Tasks.Single(t => t.Id == task.Id);
+                        if (b.DeliverableStatus != "Metadata pending") return false;
+                        b.DeliverableStatus = "Missing evidence";
+                        b.DeliverableDetail = (b.DeliverableDetail ?? "") +
+                            " Requested PR description correction could not be verified. Owner attention required.";
+                        t.Detail = (t.Detail ?? "") + " PR description correction needs manual review.";
+                        return true;
+                    }, CancellationToken.None);
+                }
+            }
             return;
         }
         if (task.Status is not ("Queued" or "Repair queued") || active.AttemptsRemaining <= 0)
