@@ -22,8 +22,8 @@ public static class OwnerDraftRevisionPolicy
             !GeoShiftConversationSetup.IsGeoShift(project) || !canArm(project) ||
             project.Paused || !project.CumulativeWorkspaces ||
             commentId <= 0 || string.IsNullOrWhiteSpace(commentBody) ||
-            commentBody.Length > 1600 || commentBody.Any(char.IsControl) &&
-            commentBody.Any(c => c is not ('\r' or '\n' or '\t')) ||
+            commentBody.Length > 1600 ||
+            commentBody.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')) ||
             batch.ReviewCommentIds.Count != 0 || batch.ReviewCommentIds.Contains(commentId) ||
             !batch.Cumulative || batch.Continuous || batch.Armed ||
             batch.Tasks.Count is < 1 or > 6 || batch.Tasks.Any(t => t.Status != "Verified") ||
