@@ -186,9 +186,10 @@ function latestDevelopmentPulse(data) {
         status = 'Checking code'; tone = 'active';
       } else if (states.some(s => s === 'Editing' || s === 'Publishing')) {
         status = 'Writing code'; tone = 'active';
-      } else if (objective.continuous &&
-                 ['Planning', 'Reassessment queued'].includes(objective.planningState)) {
-        status = 'Revising after owner review'; tone = 'active';
+      } else if (objective.continuous && objective.planningState === 'Reassessment queued') {
+        status = 'Owner revision queued'; tone = 'queued';
+      } else if (objective.continuous && objective.planningState === 'Planning') {
+        status = 'Planning owner revision'; tone = 'active';
       } else if (states.length && states.every(s => s === 'Verified')) {
         status = 'Draft ready for review'; tone = 'ready';
       } else if (batch?.armed) {
