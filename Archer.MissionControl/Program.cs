@@ -967,8 +967,10 @@ app.MapPost("/api/chat", async Task<IResult> (HttpContext context, ChatRequest r
     {
         var homeLayoutHandled = ConversationHomeLayout.IsLocallyHandled(message);
         var operatorHandled = ConversationOperatorControls.IsRequest(message);
+        var draftReviewHandled = ConversationDraftReviewStatus.IsRequest(message);
         if (request.DirectOwnerInput && LocalDevelopmentRequest(context) &&
-            (homeLayoutHandled || operatorHandled || ConversationAssignments.LooksLikeAssignment(message) ||
+            (homeLayoutHandled || operatorHandled || draftReviewHandled ||
+             ConversationAssignments.LooksLikeAssignment(message) ||
              ConversationAssignments.IsStatusRequest(message) ||
              ConversationResearch.LooksLikeResearch(message) || ConversationResearchResults.IsRequest(message)))
         {
@@ -978,6 +980,8 @@ app.MapPost("/api/chat", async Task<IResult> (HttpContext context, ChatRequest r
                     ? ConversationHomeLayout.Answer(state, message)
                     : operatorHandled
                     ? ConversationOperatorControls.Answer(state, message, ai.IsConfigured, DateTimeOffset.UtcNow)
+                    : draftReviewHandled
+                    ? ConversationDraftReviewStatus.Answer(state, message)
                     : ConversationResearchResults.IsRequest(message)
                     ? ConversationResearchResults.Answer(state, message, request.VoiceMode)
                     : ConversationAssignments.IsStatusRequest(message)
@@ -1040,7 +1044,9 @@ app.MapPost("/api/companion/message", async Task<IResult> (HttpContext context, 
         // owner gateway. Only the same explicit assignment parser may write.
         var homeLayoutHandled = ConversationHomeLayout.IsLocallyHandled(message);
         var operatorHandled = ConversationOperatorControls.IsRequest(message);
-        if (homeLayoutHandled || operatorHandled || ConversationAssignments.LooksLikeAssignment(message) ||
+        var draftReviewHandled = ConversationDraftReviewStatus.IsRequest(message);
+        if (homeLayoutHandled || operatorHandled || draftReviewHandled ||
+            ConversationAssignments.LooksLikeAssignment(message) ||
             ConversationAssignments.IsStatusRequest(message) ||
             ConversationResearch.LooksLikeResearch(message) || ConversationResearchResults.IsRequest(message))
         {
@@ -1050,6 +1056,8 @@ app.MapPost("/api/companion/message", async Task<IResult> (HttpContext context, 
                     ? ConversationHomeLayout.Answer(s, message)
                     : operatorHandled
                     ? ConversationOperatorControls.Answer(s, message, ai.IsConfigured, DateTimeOffset.UtcNow)
+                    : draftReviewHandled
+                    ? ConversationDraftReviewStatus.Answer(s, message)
                     : ConversationResearchResults.IsRequest(message)
                     ? ConversationResearchResults.Answer(s, message, request.VoiceMode)
                     : ConversationAssignments.IsStatusRequest(message)
