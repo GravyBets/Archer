@@ -159,7 +159,8 @@ public sealed class GitHubDraftPrPublisher(HttpClient client)
             proposal.Files.Count(f => f.IsRegressionTest) > 1 || proposal.Files.All(f => f.IsRegressionTest) ||
             proposal.Files.Sum(f => (long)f.ProposedContent.Length) > ProjectPolicy.MaxGeneratedCharacters ||
             proposal.Files.Select(f => f.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() != proposal.Files.Count ||
-            proposal.Files.Any(f => f.ProposedContent.Length is < 1 or > 12000 ||
+            proposal.Files.Any(f => f.ProposedContent.Length < 1 ||
+                f.ProposedContent.Length > ProjectPolicy.MaxEditableCharacters(project.Repository, f.Path) ||
                 (f.IsRegressionTest ? !f.IsNew || !ProjectPolicy.NewRegressionAllowed(project, f.Path) || f.ExpectedBlobSha.Length != 0 :
                     !ProjectPolicy.IsApplicationPath(f.Path) || !ProjectPolicy.InSourceRoot(project, f.Path) ||
                     (f.IsNew ? !ProjectPolicy.NewSourceAllowed(project, f.Path) || f.ExpectedBlobSha.Length != 0 :
