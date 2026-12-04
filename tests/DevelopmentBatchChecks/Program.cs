@@ -860,6 +860,10 @@ Check(checkingReply.Contains("1 of 2 coding tasks verified") &&
     !checkingReply.Contains("no repository access"),
     "review chat reports real in-flight CI and existing draft without a false capability denial");
 inReview.Status = "Verified";
+var unauditedReply = ConversationDraftReviewStatus.Answer(revisionState, ownerDraftMessage);
+Check(unauditedReply.Contains("deliverables have not all been audited"),
+    "fully CI-verified but unaudited code never claims that all deliverables are ready");
+reviewBatch.DeliverableStatus = "Evidence checked";
 var readyReply = ConversationDraftReviewStatus.Answer(revisionState, ownerDraftMessage);
 Check(readyReply.Contains("ready for owner review") &&
     readyReply.Contains("2 of 2 coding tasks verified") &&
