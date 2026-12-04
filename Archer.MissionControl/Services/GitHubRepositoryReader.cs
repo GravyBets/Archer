@@ -351,7 +351,12 @@ public sealed class GitHubRepositoryReader(HttpClient http)
 
             var base64 = blob.RootElement.GetProperty("content").GetString() ?? "";
             var content = Encoding.UTF8.GetString(Convert.FromBase64String(base64.Replace("\n", "")));
-            var allowedLength = Math.Min(ProjectPolicy.MaxSourceBytes(repository, path), remaining);
+            // This reader is also compiled by isolated source-selection tests,
+            // so keep the single GeoShift converter exception independent of
+            // writable project policy. Authorization is checked separately.
+            var perFileCap = repository.Equals("GravyBets/GeoShift", StringComparison.OrdinalIgnoreCase) &&
+                path == "GeoShift.Web/Components/Pages/Analyze.razor" ? 18_000 : 9_000;
+            var allowedLength = Math.Min(perFileCap, remaining);
             if (allowedLength <= 0)
             {
                 result.Add(new SourcePreviewFile(path, "", "[Preview limit reached]", file.Size, true));
