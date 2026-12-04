@@ -163,9 +163,13 @@ public sealed class ProjectDevelopmentWorker(
                     audit = DevelopmentDeliverableGate.Check(p,
                         objective?.Description ?? b.Objective, b);
                     b.DeliverableDetail = audit.Detail;
-                    b.DeliverableStatus = audit.EvidencePresent
-                        ? audit.MetadataUpdateRequired ? "Metadata pending" : "Evidence checked"
-                        : "Missing evidence";
+                    b.DeliverableStatus = !audit.EvidencePresent
+                        ? "Missing evidence"
+                        : !audit.MetadataUpdateRequired ? "Evidence checked"
+                        : b.ReviewCommentIds.Count == 1 ? "Metadata pending" : "Missing evidence";
+                    if (audit.EvidencePresent && audit.MetadataUpdateRequired &&
+                        b.ReviewCommentIds.Count != 1)
+                        b.DeliverableDetail += " No authorized owner-review metadata correction exists; manually verify and correct the PR description.";
                 }
                 if (audit is { EvidencePresent: false })
                     DevelopmentBatchPolicy.CompleteCi(b, t, "Blocked",
