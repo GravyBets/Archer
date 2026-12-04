@@ -58,6 +58,7 @@
   let recentVoiceError = false;
   let transientError = false;
   let lastReply = '';
+  let playbackGeneration = 0;
   // Only an explicitly activated hands-free session may wait for this phrase.
   // This is an ordinary browser speech transcript, not a secure offline wake engine.
   let availableVoices = [];
@@ -415,6 +416,9 @@
   }
 
   function stopSpeech() {
+    // Invalidate callbacks before cancel(), which may synchronously or later
+    // emit an end/error from an earlier utterance.
+    playbackGeneration++;
     if (hasSpeechOut) window.speechSynthesis.cancel();
     speaking = false;
     stopButton.disabled = true;
@@ -434,7 +438,7 @@
     }
     stopSpeech();
     const clean = spokenText(text);
-    if (!clean) { settle(); return; }
+    if (!clean) { settle(); continueConversationAfterReply(); return; }
     // Browser TTS engines can truncate very long utterances.
     const clipped = clean.length > 1800;
     const utterance = new SpeechSynthesisUtterance(clipped ? clean.slice(0, 1800) : clean);
@@ -453,13 +457,16 @@
     utterance.rate = Math.min(1.65, Math.max(0.80, Number(rateSlider.value) || 1.25));
     utterance.pitch = 0.96;
     utterance.volume = 1;
+    const generation = playbackGeneration;
     utterance.onstart = () => {
+      if (generation !== playbackGeneration) return;
       speaking = true;
       clearWakeInactivityTimer();
       stopButton.disabled = false;
       setState('speaking', 'Archer is speaking.');
     };
     utterance.onend = () => {
+      if (generation !== playbackGeneration) return;
       speaking = false;
       stopButton.disabled = true;
       if (clipped) note.textContent = 'Only the first portion of a long reply was read; full text is shown above.';
@@ -469,10 +476,12 @@
       continueConversationAfterReply();
     };
     utterance.onerror = event => {
+      if (generation !== playbackGeneration) return;
       speaking = false;
       stopButton.disabled = true;
       if (event.error === 'canceled' || event.error === 'interrupted') {
         settle();
+        continueConversationAfterReply();
         return;
       }
       if (voiceSessionActive) endVoiceConversation(false);
@@ -588,7 +597,7 @@
       } else {
         finishRecognizedTurn();
       }
-    }, Math.min(30, Math.max(2, Number(pauseSlider.value) || 7)) * 1000);
+    }, (validPause(Number(pauseSlider.value)) ? Number(pauseSlider.value) : 1.5) * 1000);
   }
 
   function stopRecognition() {
@@ -874,7 +883,10 @@
   });
   readToggle.addEventListener('change', () => {
     setPreference('archer.voice.readAloud', readToggle.checked ? 'yes' : 'no');
-    if (!readToggle.checked) stopSpeech();
+    if (!readToggle.checked) {
+      stopSpeech();
+      continueConversationAfterReply();
+    }
   });
 
   input.addEventListener('keydown', event => {
