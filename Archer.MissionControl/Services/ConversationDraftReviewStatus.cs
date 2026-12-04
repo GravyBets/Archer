@@ -71,8 +71,8 @@ public static class ConversationDraftReviewStatus
                 ? "CI passed but the requested deliverable checklist needs attention: " +
                   (batch.DeliverableDetail ?? "Review the recorded evidence.") + " " + progress + "."
                 : batch.DeliverableStatus == "Evidence checked"
-                ? "The development worker checked its requested artifacts and CI for " + progress +
-                  ". This still needs your functional review before merging."
+                ? "The draft is ready for owner review: the development worker checked its requested artifacts and CI for " +
+                  progress + ". This still needs your functional review before merging."
                 : "CI passed for " + progress +
                   ", but the requested deliverables have not all been audited. Review the PR before merging.";
         else if (batch.Armed)
