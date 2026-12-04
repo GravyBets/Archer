@@ -821,3 +821,12 @@
   font:inherit;font-weight:750;cursor:pointer}
 .archer-home .archer-owner-revision button:disabled{opacity:.5;cursor:default}
 .archer-home .archer-owner-revision span{font-size:10px;color:#aac1c8}
+
+
+/* Explicit owner-deliverable evidence, separate from exact-head CI results. */
+.archer-home .archer-work-audit{
+  flex:1 0 100%;display:block;font-size:11px;line-height:1.55;
+  color:#a8c7d0;overflow-wrap:anywhere;
+}
+.archer-home .archer-work-audit[hidden]{display:none!important}
+.archer-home .archer-work-pulse[data-tone="alert"] .archer-work-audit{color:#e2bd91}
