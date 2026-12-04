@@ -24,7 +24,7 @@ const elt = id => {
 const sandbox = { $, Date, Array, String, Number, appState:{projectReadiness:[]} };
 function $(id){return elt(id);}
 runInNewContext(source.slice(start,end) +
-  '\nthis.pulseApi = { latestDevelopmentPulse, developmentNeedsRefresh, renderDevelopmentPulse, renderMissionProgress, activeMissionProgress, trustedReviewUrl, paintWorkProgress };',sandbox);
+  '\nthis.pulseApi = { latestDevelopmentPulse, developmentNeedsRefresh, renderDevelopmentPulse, renderMissionProgress, activeMissionProgress, trustedReviewUrl, paintWorkProgress, developmentSetupInstruction };',sandbox);
 const {latestDevelopmentPulse:latest,developmentNeedsRefresh:needs,renderDevelopmentPulse:render,
   renderMissionProgress:renderMission, trustedReviewUrl:reviewUrl} = sandbox.pulseApi;
 
@@ -163,6 +163,21 @@ assert.equal(elt('homeDevelopmentSetup').hidden,false);
 assert.match(elt('homeDevelopmentSetupText').textContent,/Not running/);
 assert.match(elt('homeDevelopmentSetupText').textContent,/2 more checks|1 more checks/);
 assert.equal(elt('homeDevelopmentStatus').textContent,'Saved, not started');
+assert.match(elt('homeDevelopmentSetupInstructions').textContent,/Configure scoped GitHub read and write access|Create two fine-grained, repository-only GitHub tokens/);
+assert.match(elt('homeDevelopmentSetupInstructions').textContent,/ARCHER_GITHUB_WRITE_REPOS/);
+assert.match(elt('homeDevelopmentSetupInstructions').textContent,/ARCHER_CODING_ENABLED=true/);
+assert.equal(elt('homeDevelopmentSetupInstructions').textContent.includes('ghp_'),false);
+assert.equal(elt('homeDevelopmentSetupInstructions').textContent.includes('github_pat_'),false);
+// Only server-provided repository identity/prefix may appear as a suggested
+// environment name; there is no input or API that accepts token contents.
+const exactPrefix='ARCHER_REPO_0123456789ABCDEF';
+sandbox.appState.projectReadiness[0].credentialPrefix=exactPrefix;
+render(saved);
+assert.match(elt('homeDevelopmentSetupInstructions').textContent,
+  /ARCHER_REPO_0123456789ABCDEF_READ_TOKEN/);
+const malicious='GravyBets/GeoShift<script>bad</script>';
+assert.equal(sandbox.pulseApi.developmentSetupInstruction(
+  'Add repository to GitHub write allowlist',{repository:malicious}).includes('<script>'),false);
 sandbox.appState.projectReadiness=[];
 render(saved);
 assert.equal(elt('homeDevelopmentSetup').hidden,true);
