@@ -10,6 +10,7 @@
     <Compile Include="../../Archer.MissionControl/Services/CompanionBridge.cs" Link="CompanionBridge.cs" />
     <Compile Include="../../Archer.MissionControl/Domain/Models.cs" Link="Models.cs" />
     <Compile Include="../../Archer.MissionControl/Services/DevelopmentBatchPolicy.cs" Link="DevelopmentBatchPolicy.cs" />
+    <Compile Include="../../Archer.MissionControl/Services/DevelopmentDeliverableGate.cs" Link="DevelopmentDeliverableGate.cs" />
     <Compile Include="../../Archer.MissionControl/Services/GeoShiftCiVerifier.cs" Link="ProjectCiVerifier.cs" />
     <Compile Include="../../Archer.MissionControl/Services/ProjectPolicy.cs" Link="ProjectPolicy.cs" />
     <Compile Include="../../Archer.MissionControl/Services/ProjectGitHubCredentials.cs" Link="ProjectGitHubCredentials.cs" />
