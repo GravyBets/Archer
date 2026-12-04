@@ -57,7 +57,7 @@ required = {
     "homeDevelopmentProgress", "homeDevelopmentBar", "homeDevelopmentCount",
     "homeDevelopmentSetup", "homeDevelopmentSetupText", "homeDevelopmentReview",
     "homeDevelopmentSetupDetails", "homeDevelopmentSetupInstructions", "homeDevelopmentSetupRefresh",
-    "homeDevelopmentSource", "homeDevelopmentSourceVerify", "homeDevelopmentSourceStatus",
+    "homeDevelopmentSource", "homeDevelopmentSourceVerify", "homeDevelopmentSourceStatus", "homeDevelopmentAudit",
     "homeOwnerFeedback", "homeOwnerFeedbackCheck", "homeOwnerFeedbackStatus", "homeOwnerFeedbackBody",
     "homeOwnerRevision", "homeOwnerRevisionTests", "homeOwnerRevisionAuthorize",
     "homeMissionPulse", "homeMissionLabel", "homeMissionStatus", "homeMissionProgress",
@@ -301,6 +301,13 @@ revision_route = SERVER.split('app.MapPost("/api/projects/{id:guid}/batches/{bat
 assert "LocalDevelopmentRequest(context)" in revision_route and "request.Confirm" in revision_route and "request.AllowAdditiveRegressionTest" in revision_route, "Review authorization must be deliberate and owner-local"
 assert "ci.InspectAsync(project, published, ct, requireDraft: true)" in revision_route and "feedback.LatestAsync(project, batch, ct)" in revision_route, "Approval must revalidate real owner comment, draft head and CI"
 assert "OwnerDraftRevisionPolicy.TryAuthorize" in revision_route and "PublishWorkspaceAsync" not in revision_route, "Approval only queues bounded work; worker owns source publication"
+assert "DevelopmentDeliverableGate.Check(" in WORKER, "CI completion checks owner deliverable artifacts"
+assert "b.DeliverableStatus = audit.EvidencePresent" in WORKER, "Deliverable readiness comes from evidence, not only green CI"
+assert "DevelopmentBatchPolicy.CompleteCi(b, t, \"Blocked\"" in WORKER, "Missing requested artifacts fail closed without another paid attempt"
+assert "DeliverableStatus" in SERVER, "Persisted state contains the audit outcome"
+assert "DevelopmentDeliverableGate.RequirePlannedEvidence(" in AI, "Planning rejects omitted explicit regression work"
+assert "homeDevelopmentAudit" in JS and "deliverableStatus === 'Missing evidence'" in JS, "Home UI displays missing deliverables distinctly"
+
 assert "allowAdditiveRegressionTest: true" in JS and "expectedHeadSha: approval.headSha" in JS, "Browser must send explicit test scope and immutable expected head"
 
 
