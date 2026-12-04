@@ -22,6 +22,7 @@
     <Compile Include="../../Archer.MissionControl/Services/ContinuousObjectivePolicy.cs" Link="ContinuousObjectivePolicy.cs" />
     <Compile Include="../../Archer.MissionControl/Services/SelfDevelopmentReview.cs" Link="SelfDevelopmentReview.cs" />
     <Compile Include="../../Archer.MissionControl/Services/ConversationAssignments.cs" Link="ConversationAssignments.cs" />
+    <Compile Include="../../Archer.MissionControl/Services/ConversationDraftReviewStatus.cs" Link="ConversationDraftReviewStatus.cs" />
     <Compile Include="../../Archer.MissionControl/Services/ProjectReviewFeedbackReader.cs" Link="ProjectReviewFeedbackReader.cs" />
     <Compile Include="../../Archer.MissionControl/Services/OwnerDraftRevisionPolicy.cs" Link="OwnerDraftRevisionPolicy.cs" />
     <Compile Include="../../Archer.MissionControl/Services/ConversationOperatorControls.cs" Link="ConversationOperatorControls.cs" />
