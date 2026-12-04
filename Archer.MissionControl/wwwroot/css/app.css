@@ -790,3 +790,18 @@
 }
 .archer-home .archer-work-source button:disabled{opacity:.55;cursor:default}
 .archer-home .archer-work-source span{flex:1 1 240px;line-height:1.55}
+
+
+/* Read-only owner review inbox; never interpreted as approval to run code. */
+.archer-home .archer-owner-feedback{display:flex;align-items:center;flex-wrap:wrap;
+  gap:8px 12px;flex:1 0 100%;color:#a4c1d1;font-size:11px;line-height:1.5}
+.archer-home .archer-owner-feedback[hidden],
+.archer-home .archer-owner-feedback p[hidden]{display:none!important}
+.archer-home .archer-owner-feedback button{
+  border:1px solid #476b79;background:#162e3c;color:#b7e9e2;
+  border-radius:7px;padding:7px 10px;font:inherit;font-weight:700;cursor:pointer}
+.archer-home .archer-owner-feedback button:disabled{opacity:.5;cursor:default}
+.archer-home .archer-owner-feedback p{
+  flex:1 0 100%;margin:1px 0 6px;padding:9px 11px;border:1px solid #34525e;
+  border-radius:8px;background:#101f2b;color:#d4e2e9;
+  white-space:pre-wrap;overflow-wrap:anywhere;max-height:250px;overflow-y:auto}

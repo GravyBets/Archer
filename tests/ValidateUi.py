@@ -58,6 +58,7 @@ required = {
     "homeDevelopmentSetup", "homeDevelopmentSetupText", "homeDevelopmentReview",
     "homeDevelopmentSetupDetails", "homeDevelopmentSetupInstructions", "homeDevelopmentSetupRefresh",
     "homeDevelopmentSource", "homeDevelopmentSourceVerify", "homeDevelopmentSourceStatus",
+    "homeOwnerFeedback", "homeOwnerFeedbackCheck", "homeOwnerFeedbackStatus", "homeOwnerFeedbackBody",
     "homeMissionPulse", "homeMissionLabel", "homeMissionStatus", "homeMissionProgress",
     "homeMissionBar", "homeMissionCount",
     "chatText", "voiceInputButton", "voiceReadToggle", "voiceReplayButton", "voiceTestButton", "voiceCopyDiagnostics", "voiceDiagnosticStatus",
@@ -288,6 +289,12 @@ assert "fresh: true" in source_route and "ProjectPolicy.Eligible(project" in sou
 assert "ci.ReadyAsync(project, ct)" in source_route, "Check independent workflow activation, not arbitrary generated tests"
 assert "PlanDevelopmentAsync" not in source_route and "ArmAsync" not in source_route and "GitHubDraftPrPublisher" not in source_route, "Preflight must not spend, write or enable coding"
 assert "api('/api/projects/' + project.id + '/verify-source')" in JS, "Source check starts only after owner button click"
+assert "app.MapGet(\"/api/projects/{id:guid}/batches/{batchId:guid}/owner-feedback\"" in SERVER, "Owner feedback is a read-only, exact batch route"
+review_route = SERVER.split('app.MapGet("/api/projects/{id:guid}/batches/{batchId:guid}/owner-feedback"',1)[1].split('app.MapPost("/api/projects"',1)[0]
+assert "LocalDevelopmentRequest(context)" in review_route, "Review inbox must be loopback-owner only"
+assert "PlanDevelopmentAsync" not in review_route and "ArmAsync" not in review_route and "PublishWorkspaceAsync" not in review_route, "Review check never triggers paid work or PR writes"
+assert "homeOwnerFeedbackCheck" in JS and "owner-feedback" in JS and "homeOwnerFeedbackBody').textContent" in JS, "Owner feedback must be read-only and rendered as text"
+
 
 
 

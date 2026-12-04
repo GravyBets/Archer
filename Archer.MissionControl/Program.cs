@@ -60,6 +60,9 @@ builder.Services.AddHttpClient<GitHubDraftPrPublisher>(client =>
     client.Timeout = TimeSpan.FromSeconds(45);
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 
+builder.Services.AddHttpClient<ProjectReviewFeedbackReader>(client => client.Timeout = TimeSpan.FromSeconds(20))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+    { AllowAutoRedirect = false, UseCookies = false, UseProxy = false });
 builder.Services.AddHttpClient<ProjectCiVerifier>(client => client.Timeout = TimeSpan.FromSeconds(30))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
     { AllowAutoRedirect = false, UseCookies = false });
@@ -1129,6 +1132,29 @@ app.MapGet("/api/projects/{id:guid}/verify-source", async Task<IResult> (
             status = "unavailable",
             detail = "GitHub source could not be verified. Check read permissions, repository allowlist and API limits. No work started."
         });
+    }
+});
+
+// Owner-local review inbox. Confirms exact registered draft and owner
+// GitHub comment identity; no model calls, coding or GitHub writes.
+app.MapGet("/api/projects/{id:guid}/batches/{batchId:guid}/owner-feedback", async Task<IResult> (
+    HttpContext context, Guid id, Guid batchId, JsonFileStore store,
+    ProjectReviewFeedbackReader reader, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    var snapshot = await store.ReadAsync(s => (
+        Project: s.Projects.SingleOrDefault(p => p.Id == id),
+        Batch: s.DevelopmentBatches.SingleOrDefault(b => b.Id == batchId && b.ProjectId == id)), ct);
+    if (snapshot.Project is not { } project || snapshot.Batch is not { } batch)
+        return Results.NotFound();
+    try { return Results.Ok(await reader.LatestAsync(project, batch, ct)); }
+    catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+    catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or
+                               ArgumentException or System.Text.Json.JsonException)
+    {
+        return Results.Ok(new ProjectReviewFeedbackReader.ReviewFeedback(
+            "unavailable", null, null, null, null, null,
+            "Owner review could not be checked. Verify scoped GitHub read access. No work was started."));
     }
 });
 

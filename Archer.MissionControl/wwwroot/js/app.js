@@ -269,6 +269,16 @@ function renderDevelopmentPulse(data) {
   review.hidden = !(pulse?.tone === 'ready' && pulse.reviewUrl);
   if (!review.hidden) review.href = pulse.reviewUrl;
   else review.removeAttribute('href');
+  const feedback = $('homeOwnerFeedback');
+  const recordedBatch = pulse?.batch?.id;
+  feedback.hidden = review.hidden || !/^[0-9a-fA-F-]{36}$/.test(recordedBatch || '');
+  const identity = (pulse?.repository || '') + '/' + (recordedBatch || '');
+  if (feedback.dataset.identity !== identity) {
+    feedback.dataset.identity = identity;
+    $('homeOwnerFeedbackStatus').textContent = 'No review comments checked yet.';
+    $('homeOwnerFeedbackBody').hidden = true;
+    $('homeOwnerFeedbackBody').textContent = '';
+  }
   const readiness = appState.projectReadiness.find(p => p.repository === pulse?.repository);
   const remote = $('homeDevelopmentSource');
   remote.hidden = !readiness || !pulse || !/^[0-9a-fA-F-]{36}$/.test(readiness.id || '');
@@ -458,6 +468,32 @@ $('homeDevelopmentSetupRefresh').addEventListener('click', async () => {
 // An explicit read-only verification of real GitHub default-branch files and
 // the independent CI workflow. The owner must compare the commit to their
 // unpublished local edits; this never executes or publishes source.
+// Owner-triggered, read-only GitHub PR comment intake. A comment is data,
+// not permission to spend, rerun coding or change the PR.
+$('homeOwnerFeedbackCheck').addEventListener('click', async () => {
+  const button = $('homeOwnerFeedbackCheck');
+  const pulse = latestDevelopmentPulse(appState.data);
+  const project = appState.projectReadiness.find(p => p.repository === pulse?.repository);
+  const batchId = pulse?.batch?.id;
+  if (button.disabled || !project || !/^[0-9a-fA-F-]{36}$/.test(project.id || '') ||
+      !/^[0-9a-fA-F-]{36}$/.test(batchId || '') || pulse?.tone !== 'ready') return;
+  button.disabled = true;
+  const status = $('homeOwnerFeedbackStatus'), body = $('homeOwnerFeedbackBody');
+  status.textContent = 'Checking the recorded draft and owner comments…';
+  body.hidden = true;
+  try {
+    const result = await api('/api/projects/' + project.id + '/batches/' + batchId + '/owner-feedback');
+    if (latestDevelopmentPulse(appState.data)?.batch?.id !== batchId) return;
+    status.textContent = result.detail || 'Review check finished. No work started.';
+    const reviewFound = result.status === 'review-requested' && typeof result.body === 'string';
+    body.textContent = reviewFound ? result.body.slice(0, 3000) : '';
+    body.hidden = !reviewFound;
+  } catch {
+    status.textContent = 'Could not retrieve owner feedback. No changes or paid work started.';
+  } finally {
+    button.disabled = false;
+  }
+});
 $('homeDevelopmentSourceVerify').addEventListener('click', async () => {
   const button = $('homeDevelopmentSourceVerify');
   if (button.disabled) return;
