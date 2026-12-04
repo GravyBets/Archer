@@ -147,15 +147,44 @@ public sealed class ProjectDevelopmentWorker(
             // A transient read failure does not spend money or trigger a repair.
             var verdict = await ci.InspectAsync(project, published, ct);
             if (verdict.Status == "Testing") return;
-            await store.UpdateAsync(s =>
+            var approvedRevisionComplete = await store.UpdateAsync(s =>
             {
                 var b = s.DevelopmentBatches.Single(x => x.Id == active.Id);
                 var t = b.Tasks.Single(x => x.Id == task.Id);
                 DevelopmentBatchPolicy.CompleteCi(b, t, verdict.Status, verdict.Detail);
                 var p = s.Projects.Single(x => x.Id == b.ProjectId);
                 ProjectPolicy.AddMemory(p, "CI evidence", t.Instruction + " | " + t.Status + " | " + verdict.Detail, true);
-                return true;
+                return verdict.Status == "Verified" && b.ReviewCommentIds.Count == 1 &&
+                    !b.Armed && b.Tasks.All(x => x.Status == "Verified") &&
+                    b.WorkspaceHeadSha == published.PublishedHeadSha;
             }, ct);
+            if (approvedRevisionComplete)
+            {
+                try
+                {
+                    var finalBatch = await store.ReadAsync(s =>
+                        s.DevelopmentBatches.Single(b => b.Id == active.Id), ct);
+                    await publisher.UpdateVerifiedReviewDescriptionAsync(project, finalBatch, ct);
+                    await store.UpdateAsync(s =>
+                    {
+                        var t = s.DevelopmentBatches.Single(b => b.Id == active.Id)
+                            .Tasks.Single(t => t.Id == task.Id);
+                        t.Detail = (t.Detail ?? "") + " Owner-review draft description updated after exact-head CI.";
+                        return true;
+                    }, ct);
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    logger.LogWarning("Verified review PR description not updated: {Type}", ex.GetType().Name);
+                    await store.UpdateAsync(s =>
+                    {
+                        var t = s.DevelopmentBatches.Single(b => b.Id == active.Id)
+                            .Tasks.Single(t => t.Id == task.Id);
+                        t.Detail = (t.Detail ?? "") + " PR description correction needs manual review.";
+                        return true;
+                    }, CancellationToken.None);
+                }
+            }
             return;
         }
         if (task.Status is not ("Queued" or "Repair queued") || active.AttemptsRemaining <= 0)
