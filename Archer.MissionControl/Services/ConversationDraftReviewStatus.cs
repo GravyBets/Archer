@@ -11,7 +11,7 @@ namespace Archer.MissionControl.Services;
 public static class ConversationDraftReviewStatus
 {
     private static readonly Regex DraftTerms = new(
-        @"\b(?:pr|pull\s+request|draft|review|revision)\b",
+        @"\b(?:pr|pull\s+request)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
     private static readonly Regex IntentTerms = new(
         @"\b(?:revis\w*|review\w*|chang\w*|fix\w*|edit\w*|updat\w*|progress|status|test\w*|check\w*|work\w*|merg\w*)\b",
