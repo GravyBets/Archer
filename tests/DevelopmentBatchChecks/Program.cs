@@ -764,6 +764,35 @@ Check(System.Text.Json.JsonSerializer.Deserialize<DevelopmentBatch>(
     System.Text.Json.JsonSerializer.Serialize(reviewBatch))?.ReviewCommentIds.Single() == 7417338505L,
     "owner review authorization identity survives restart without replay");
 
+// The owner's actual follow-up on GeoShift draft #5 previously fell through
+// to the generic AI, which falsely denied code access while the worker ran.
+var ownerDraftMessage = "Archer, good first pass. Please revise this draft PR before we merge it. " +
+    "Show size limits on /analyze, add a regression test, and correct the PR description.";
+Check(ConversationDraftReviewStatus.IsRequest(ownerDraftMessage) &&
+    ConversationDraftReviewStatus.IsRequest("What's the status of draft PR #5?") &&
+    !ConversationDraftReviewStatus.IsRequest("Good morning Archer") &&
+    !ConversationDraftReviewStatus.IsRequest("Please review my dating profile draft"),
+    "direct owner review and PR-status requests route to the grounded worker status");
+var inReview = new DevelopmentTask { Instruction = "Owner-approved review revision",
+    Status = "Testing" };
+reviewBatch.Tasks.Add(inReview);
+var checkingReply = ConversationDraftReviewStatus.Answer(revisionState, ownerDraftMessage);
+Check(checkingReply.Contains("1 of 2 coding tasks verified") &&
+    checkingReply.Contains("checking independent CI") &&
+    checkingReply.Contains("https://github.com/GravyBets/GeoShift/pull/5") &&
+    !checkingReply.Contains("I can't edit") &&
+    !checkingReply.Contains("no repository access"),
+    "review chat reports real in-flight CI and existing draft without a false capability denial");
+inReview.Status = "Verified";
+var readyReply = ConversationDraftReviewStatus.Answer(revisionState, ownerDraftMessage);
+Check(readyReply.Contains("ready for owner review") &&
+    readyReply.Contains("2 of 2 coding tasks verified") &&
+    readyReply.Contains("Your earlier review authorization is recorded"),
+    "verified PR chat says ready for owner review without duplicating authorization");
+Check(ConversationDraftReviewStatus.Answer(new ArcherState(), ownerDraftMessage)
+    .Contains("don't have a recorded draft PR"),
+    "missing review state gives an honest bounded answer instead of inventing a PR");
+
 // The exact owner voice transcript revealed two failures: "orb" became
 // "word", then an AI follow-up contradicted a genuinely saved change.
 // Real owner review comment from GeoShift PR #5, treated as read-only data.
