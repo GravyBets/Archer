@@ -270,6 +270,13 @@ function renderDevelopmentPulse(data) {
   if (!review.hidden) review.href = pulse.reviewUrl;
   else review.removeAttribute('href');
   const readiness = appState.projectReadiness.find(p => p.repository === pulse?.repository);
+  const remote = $('homeDevelopmentSource');
+  remote.hidden = !readiness || !pulse || !/^[0-9a-fA-F-]{36}$/.test(readiness.id || '');
+  if (remote.dataset.repository !== (pulse?.repository || '')) {
+    remote.dataset.repository = pulse?.repository || '';
+    $('homeDevelopmentSourceStatus').textContent =
+      'Source not checked. Compare the verified commit with your local checkout before starting coding.';
+  }
   const guidance = $('homeDevelopmentSetup');
   const missing = Array.isArray(readiness?.setup?.missing) ? readiness.setup.missing : [];
   const needsSetup = Boolean(readiness && !readiness.enabled && missing.length && pulse &&
@@ -444,6 +451,35 @@ $('homeDevelopmentSetupRefresh').addEventListener('click', async () => {
     notice('Development prerequisites rechecked. No work was started.');
   } catch (error) {
     notice('Could not refresh development checks: ' + error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+// An explicit read-only verification of real GitHub default-branch files and
+// the independent CI workflow. The owner must compare the commit to their
+// unpublished local edits; this never executes or publishes source.
+$('homeDevelopmentSourceVerify').addEventListener('click', async () => {
+  const button = $('homeDevelopmentSourceVerify');
+  if (button.disabled) return;
+  const pulse = latestDevelopmentPulse(appState.data);
+  const project = appState.projectReadiness.find(p => p.repository === pulse?.repository);
+  if (!project || !/^[0-9a-fA-F-]{36}$/.test(project.id || '')) return;
+  button.disabled = true;
+  const label = $('homeDevelopmentSourceStatus');
+  label.textContent = 'Checking GitHub source and independent CI registration…';
+  try {
+    const result = await api('/api/projects/' + project.id + '/verify-source');
+    if (appState.projectReadiness.find(p => p.repository ===
+        latestDevelopmentPulse(appState.data)?.repository)?.id !== project.id) return;
+    if (result.status === 'source-readable' && /^[a-fA-F0-9]{40}$/.test(result.commitSha || '')) {
+      label.textContent = 'GitHub ' + result.branch + ' @ ' + result.commitSha.slice(0, 12) +
+        ' · ' + result.eligibleSourceFiles + ' eligible source files · workflow active. ' +
+        'Compare this commit with your local checkout. No code or tests were run.';
+    } else {
+      label.textContent = result.detail || 'Repository not yet verified. No coding was started.';
+    }
+  } catch {
+    label.textContent = 'GitHub preflight unavailable. Check local Archer and repository access; no coding was started.';
   } finally {
     button.disabled = false;
   }
