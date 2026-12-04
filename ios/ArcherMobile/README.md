@@ -95,3 +95,11 @@ Before the owner triggers a release:
 - After Apple finishes processing, add only your own Apple ID as an internal TestFlight tester and perform the real iPhone acceptance checks: Auth0 sign-in, hardware proof, separate device approval, private VPN HTTPS, shared conversation, duplicate-message receipt recovery, app background/foreground, local notification and logout. Remote APNs push, phone calls, background wake word and unsupervised deployment are **not** delivered by this workflow.
 
 This pipeline is infrastructure preparation, not proof that TestFlight upload works with real Apple credentials, and it does **not** place an app into the public App Store.
+
+## Opt-in, on-device voice dictation candidate (December 2026)
+
+The signed-in private companion's Chat tab now has a **Dictate / Stop dictation** control that uses Apple's Speech and AVFoundation frameworks to fill the existing editable text field. Permission prompts for microphone and speech recognition occur only after the owner taps Dictate. It refuses to record when the device's selected recognizer cannot provide on-device recognition, sets `requiresOnDeviceRecognition=true`, and never uploads or stores raw microphone recordings in Archer's app. Its locale is currently `en-US`, which is independent of the existing optional British male speech *playback* voice.
+
+Speech recognition does **not** send any request to Archer by itself. The owner must stop dictation, edit the draft if necessary, and tap **Send**. While dictating, Send is disabled. The recorder stops when the view disappears or the app leaves the foreground. Permission denial, unavailable offline recognition, device enrollment, and connectivity are surfaced without a fallback to remote speech services or auto-retry.
+
+This is a compiled app feature, **not** an always-on hotword detector, interruption-capable full-duplex conversation, proactive iPhone notification, or proof of real-device microphone performance. A real signed iPhone, local permission acceptance, and an owner-approved private gateway are required to complete acceptance testing. In particular, do not enable background audio recording or add speech-to-action auto-send based only on transcription.
