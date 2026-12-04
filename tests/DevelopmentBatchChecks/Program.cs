@@ -693,6 +693,77 @@ Check(ConversationHomeLayout.Apply(layoutState, "unsupported").Contains("Nothing
 Check(ConversationAssignments.Parse("Archer work on Archer and improve a registered pilot inbox feature.", [selfProfile]) is { Project: "Archer" },
     "explicit protected self-code assignments still use the guarded development route");
 
+// A verified owner comment can be individually approved to continue the
+// SAME GitHub draft. The comment alone must never start an AI or code action.
+var revisionState = new ArcherState();
+var revisionProject = ProjectPolicy.Register(GeoShiftConversationSetup.Profile());
+revisionState.Projects.Add(revisionProject);
+var reviewObjective = new ProjectObjective {
+    Description = "Clarify KML and KMZ CSV export limits", PlanningState = "Batch created",
+    PlanningCyclesUsed = 1
+};
+revisionProject.Objectives.Add(reviewObjective);
+var reviewHead = new string('a', 40);
+var reviewBatch = new DevelopmentBatch {
+    ProjectId = revisionProject.Id, ObjectiveId = reviewObjective.Id,
+    Cumulative = true, PlanningCycles = 1, Armed = false,
+    WorkspaceHeadSha = reviewHead, WorkspaceBranch = "archer/draft-123456789abc",
+    WorkspaceBaseBranch = "master", WorkspacePullRequestNumber = 5,
+    Tasks = [new DevelopmentTask {
+        Instruction = "Clarify file limits", Status = "Verified", Attempts = 1,
+        SubmittedAtUtc = now.AddMinutes(-30),
+        Proposal = new CodeProposal {
+            Repository = revisionProject.Repository, PublishedHeadSha = reviewHead,
+            BaseBranch = "master", BranchName = "archer/draft-123456789abc",
+            PullRequestNumber = 5
+        }
+    }]
+};
+revisionState.DevelopmentBatches.Add(reviewBatch);
+const string reviewerComment = "Archer, please revise this draft PR. Add the conversion limits on /analyze, " +
+    "add an independent regression test, and correct the PR description. Do not merge.";
+Check(ProjectPolicy.Eligible(revisionProject, "GeoShift.Web/Components/Pages/Analyze.razor", 12_500) &&
+    !ProjectPolicy.Eligible(revisionProject, "GeoShift.Web/Components/Pages/Home.razor", 12_500) &&
+    ProjectPolicy.MaxEditableCharacters("GravyBets/GeoShift",
+        "GeoShift.Web/Components/Pages/Analyze.razor") == 18_000 &&
+    ProjectPolicy.MaxEditableCharacters("another/repo",
+        "GeoShift.Web/Components/Pages/Analyze.razor") == 12_000,
+    "only the approved GeoShift converter page receives the bounded large-file exception");
+Check(!OwnerDraftRevisionPolicy.TryAuthorize(revisionState, revisionProject.Id,
+    reviewBatch.Id, 7417338505, reviewerComment, reviewHead, false, now, _ => true),
+    "owner must explicitly approve additive test scope before any coding revision");
+Check(!OwnerDraftRevisionPolicy.TryAuthorize(revisionState, revisionProject.Id,
+    reviewBatch.Id, 7417338505, reviewerComment, new string('b',40), true, now, _ => true) &&
+    !OwnerDraftRevisionPolicy.TryAuthorize(revisionState, revisionProject.Id,
+    reviewBatch.Id, 7417338505, reviewerComment, reviewHead, true, now, _ => false),
+    "changed GitHub head or disabled coding settings prevents review authorization");
+Check(OwnerDraftRevisionPolicy.TryAuthorize(revisionState, revisionProject.Id,
+    reviewBatch.Id, 7417338505, reviewerComment, reviewHead, true, now, _ => true),
+    "explicit owner approval authorizes one bounded reassessment on the same PR");
+Check(reviewObjective.PlanningState == "Reassessment queued" &&
+    reviewObjective.Continuous && reviewObjective.MaxPlanningCycles == 2 &&
+    reviewBatch.Continuous && !reviewBatch.Armed &&
+    reviewBatch.WorkspaceHeadSha == reviewHead &&
+    reviewBatch.WorkspacePullRequestNumber == 5 &&
+    reviewBatch.ReviewCommentIds.SequenceEqual([7417338505L]),
+    "authorization preserves exact recorded draft identity and prior verified task");
+Check(ProjectPolicy.NewRegressionAllowed(revisionProject,
+    "GeoShift.Tests/ArcherCsvLimitsTests.cs") &&
+    !ProjectPolicy.NewRegressionAllowed(revisionProject,
+    "GeoShift.Tests/ExistingConverterTests.cs") &&
+    !ProjectPolicy.NewRegressionAllowed(revisionProject,
+    ".github/workflows/archer-ci.yml"),
+    "one owner-authorized additive regression scope cannot rewrite existing tests or CI");
+Check(ContinuousObjectivePolicy.CanContinue(revisionProject, reviewObjective, reviewBatch, now),
+    "review revision reuses original bounded same-branch CI-guarded continuation pipeline");
+Check(!OwnerDraftRevisionPolicy.TryAuthorize(revisionState, revisionProject.Id,
+    reviewBatch.Id, 7417338505, reviewerComment, reviewHead, true, now, _ => true) &&
+    reviewBatch.ReviewCommentIds.Count == 1,
+    "replayed owner comment cannot duplicate or restart a paid coding revision");
+Check(System.Text.Json.JsonSerializer.Deserialize<DevelopmentBatch>(
+    System.Text.Json.JsonSerializer.Serialize(reviewBatch))?.ReviewCommentIds.Single() == 7417338505L,
+    "owner review authorization identity survives restart without replay");
+
 // The exact owner voice transcript revealed two failures: "orb" became
 // "word", then an AI follow-up contradicted a genuinely saved change.
 // Real owner review comment from GeoShift PR #5, treated as read-only data.
