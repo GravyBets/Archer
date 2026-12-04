@@ -149,6 +149,19 @@ assert.equal(elt('homeDevelopmentPulse').dataset.tone,'alert');
 assert.match(elt('homeDevelopmentAudit').textContent,/regression test was not published/);
 assert.equal(elt('homeDevelopmentReview').hidden,false,
   'owner can still inspect a PR with missing deliverables');
+task[2].status='Blocked';
+render(completeState);
+assert.equal(elt('homeDevelopmentReview').hidden,false,
+  'a structurally incomplete blocked task must still expose its recorded draft for inspection');
+assert.equal(elt('homeOwnerFeedback').hidden,true,
+  'inspection of a blocked draft does not authorize revision');
+task[2].status='Verified';
+completeState.developmentBatches[0].armed=false;
+completeState.developmentBatches[0].deliverableStatus='Metadata pending';
+assert.equal(needs(completeState),true,'pending metadata refreshes even after the batch is disarmed');
+render(completeState);
+assert.equal(elt('homeDevelopmentStatus').textContent,'CI passed · checking PR description');
+assert.equal(elt('homeDevelopmentReview').hidden,true);
 completeState.developmentBatches[0].deliverableStatus='Not assessed';
 render(completeState);
 assert.equal(elt('homeDevelopmentStatus').textContent,'CI passed · deliverables not audited');

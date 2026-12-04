@@ -221,8 +221,10 @@ function latestDevelopmentPulse(data) {
         planning: objective.planningState === 'Planning',
         auditStatus: String(batch?.deliverableStatus || 'Not assessed'),
         auditDetail: String(batch?.deliverableDetail || ''),
-        reviewUrl: states.length && states.every(s => s === 'Verified')
-          ? trustedReviewUrl(project.repository, batch) : null
+        reviewUrl: states.length && (states.every(s => s === 'Verified') ||
+          batch?.deliverableStatus === 'Missing evidence')
+          ? trustedReviewUrl(project.repository, batch) : null,
+        revisionEligible: states.length > 0 && states.every(s => s === 'Verified') && !batch?.armed
       };
     }));
   // Show the latest open assignment. If everything is accepted, retain the
@@ -237,7 +239,7 @@ function developmentNeedsRefresh(data) {
   const batches = Array.isArray(data?.developmentBatches) ? data.developmentBatches : [];
   return projects.some(p => (p.objectives || []).some(o =>
     !o.acceptedAtUtc && ['Delegated','Planning','Reassessment queued'].includes(o.planningState))) ||
-    batches.some(b => b.armed || (b.tasks || []).some(t =>
+    batches.some(b => b.armed || b.deliverableStatus === 'Metadata pending' || (b.tasks || []).some(t =>
       ['Editing','Publishing','Testing','Repair queued'].includes(t.status)));
 }
 // Safe owner guidance derived exclusively from the server's read-only
@@ -290,7 +292,8 @@ function renderDevelopmentPulse(data) {
   } else review.removeAttribute('href');
   const feedback = $('homeOwnerFeedback');
   const recordedBatch = pulse?.batch?.id;
-  feedback.hidden = review.hidden || !/^[0-9a-fA-F-]{36}$/.test(recordedBatch || '');
+  feedback.hidden = review.hidden || !pulse?.revisionEligible ||
+    !/^[0-9a-fA-F-]{36}$/.test(recordedBatch || '');
   const identity = (pulse?.repository || '') + '/' + (recordedBatch || '');
   if (feedback.dataset.identity !== identity) {
     feedback.dataset.identity = identity;
