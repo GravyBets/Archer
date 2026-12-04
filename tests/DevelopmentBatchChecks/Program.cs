@@ -551,6 +551,7 @@ var phoneBatch = new DevelopmentBatch
 {
     ProjectId = phoneProject.Id, ObjectiveId = phoneObjective.Id,
     Armed = false, WorkspacePullRequestNumber = 42,
+    DeliverableStatus = "Evidence checked",
     Tasks = [new DevelopmentTask { Status = "Verified" }, new DevelopmentTask { Status = "Verified" }]
 };
 phoneOverviewState.DevelopmentBatches.Add(phoneBatch);
