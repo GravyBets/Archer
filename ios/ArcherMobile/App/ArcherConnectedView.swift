@@ -14,6 +14,8 @@ struct ArcherConnectedView: View {
     @State private var queuedRequest: UUID? = ArcherPendingReceipt.read()
     @State private var readAloud = false
     @State private var speech = AVSpeechSynthesizer()
+    @StateObject private var dictation = ArcherLocalDictation()
+    @State private var dictationPrefix = ""
     @State private var selected = "Chat"
 
     var body: some View {
@@ -51,15 +53,32 @@ struct ArcherConnectedView: View {
                             .background(.white.opacity(0.05),in:RoundedRectangle(cornerRadius:10))
                     }
                     TextField("Tell Archer what to do…",text:$message,axis:.vertical).lineLimit(2...5)
-                        .textFieldStyle(.roundedBorder).disabled(working || queuedRequest != nil)
+                        .textFieldStyle(.roundedBorder).disabled(working || queuedRequest != nil || dictation.isListening)
                     HStack {
                         Button("Send") { Task { await send() } }
                             .buttonStyle(.borderedProminent)
-                            .disabled(working || queuedRequest != nil || message.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || message.count > 3000)
+                            .disabled(working || queuedRequest != nil || dictation.isListening ||
+                                      message.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || message.count > 3000)
+                        Button(dictation.isListening ? "Stop dictation" : "Dictate") {
+                            if dictation.isListening {
+                                dictation.stop()
+                            } else {
+                                speech.stopSpeaking(at: .immediate)
+                                dictationPrefix = message.isEmpty ? "" : message + " "
+                                Task { await dictation.start() }
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(dictation.isListening ? .orange : .cyan)
+                        .disabled(working || queuedRequest != nil || !auth.signedIn ||
+                                  !device.prepared || ArcherPrivateClient.configuredHost == nil)
+                        .accessibilityIdentifier("ownerDictateButton")
                         if queuedRequest != nil {
                             Button("Check last message") { Task { await send(recover:true) } }.disabled(working)
                         }
                     }
+                    Text(dictation.status).font(.caption).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("ownerDictationStatus")
                     Toggle("Read replies aloud",isOn:$readAloud)
                 } else if selected == "Work" {
                     if let summary = data.overnightSummary, !summary.isEmpty {
@@ -123,7 +142,16 @@ struct ArcherConnectedView: View {
                 }
             }
         }
-        .onDisappear { speech.stopSpeaking(at:.immediate) }
+        .onDisappear {
+            dictation.stop()
+            speech.stopSpeaking(at:.immediate)
+        }
+        .onChange(of: dictation.transcript) { _, recognized in
+            // Dictation only fills an editable draft, never queues a request.
+            if !recognized.isEmpty {
+                message = String((dictationPrefix + recognized).prefix(3000))
+            }
+        }
         // Read-only status refresh when the owner opens or returns to the
         // app. No background polling, wake word, push registration or replay
         // of a previously sent command.
@@ -134,6 +162,7 @@ struct ArcherConnectedView: View {
             }
         }
         .onChange(of: scenePhase) { _, next in
+            if next != .active { dictation.stop() }
             if next == .active && auth.signedIn && device.prepared &&
                ArcherPrivateClient.configuredHost != nil {
                 Task { await reload() }
@@ -151,7 +180,7 @@ struct ArcherConnectedView: View {
     }
 
     private func send(recover: Bool = false) async {
-        guard !working else { return }
+        guard !working, !dictation.isListening else { return }
         let text = message.trimmingCharacters(in:.whitespacesAndNewlines)
         if !recover {
             guard !text.isEmpty, text.count <= 3000 else { return }
