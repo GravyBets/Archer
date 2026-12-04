@@ -752,3 +752,27 @@
   }
   .archer-home .archer-work-bar{transition:none}
 }
+
+
+/* Development setup remains collapsed until requested, preserving the
+   centered orb / roomy chat composition. All details are read-only text. */
+.archer-home .archer-work-setup-details{margin-top:8px;max-width:100%}
+.archer-home .archer-work-setup-details summary{
+  color:#b7d9e9;cursor:pointer;font-size:11px;font-weight:700;
+  width:max-content;max-width:100%;padding:4px 0;
+}
+.archer-home .archer-work-setup-details summary:hover{text-decoration:underline}
+.archer-home .archer-work-setup-list{
+  white-space:pre-line;overflow-wrap:anywhere;line-height:1.65;
+  font-size:11px;color:#d4e5ed;margin:8px 0 10px;
+}
+.archer-home .archer-work-setup-warning{
+  color:#d1b28d;font-size:10px;line-height:1.55;margin:8px 0 10px;
+}
+.archer-home .archer-work-setup-refresh{
+  background:#172d3d;border:1px solid #45667a;color:#bbdce9;
+  border-radius:8px;padding:7px 11px;font:inherit;font-size:11px;
+  cursor:pointer;
+}
+.archer-home .archer-work-setup-refresh:disabled{opacity:.55;cursor:default}
+.archer-home .archer-work-setup-refresh:not(:disabled):hover{border-color:#76baac}
