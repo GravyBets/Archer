@@ -56,6 +56,7 @@ required = {
     "homeDevelopmentPulse", "homeDevelopmentLabel", "homeDevelopmentDetail", "homeDevelopmentStatus",
     "homeDevelopmentProgress", "homeDevelopmentBar", "homeDevelopmentCount",
     "homeDevelopmentSetup", "homeDevelopmentSetupText", "homeDevelopmentReview",
+    "homeDevelopmentSetupDetails", "homeDevelopmentSetupInstructions", "homeDevelopmentSetupRefresh",
     "homeMissionPulse", "homeMissionLabel", "homeMissionStatus", "homeMissionProgress",
     "homeMissionBar", "homeMissionCount",
     "chatText", "voiceInputButton", "voiceReadToggle", "voiceReplayButton", "voiceTestButton", "voiceCopyDiagnostics", "voiceDiagnosticStatus",
@@ -273,6 +274,12 @@ assert "trustedReviewUrl(" in JS and "github\\.com" in JS, "Review links are lim
 assert 'id="homeDevelopmentProgress"' in HTML and 'id="homeMissionProgress"' in HTML
 assert 'id="homeDevelopmentReview"' in HTML and 'rel="noopener noreferrer"' in HTML
 assert "setup = ProjectSetupReadiness.Evaluate(p, ai.IsConfigured)" in SERVER, "Readiness comes from server facts"
+assert 'id="homeDevelopmentSetupDetails"' in HTML and 'id="homeDevelopmentSetupRefresh"' in HTML
+assert "developmentSetupInstruction(" in JS and "homeDevelopmentSetupInstructions').textContent" in JS, "Actionable setup must render as inert text"
+assert "const projects = await api('/api/projects')" in JS and "No work was started." in JS, "Setup refresh must read only"
+assert "Add repository to GitHub write allowlist" in JS and "ARCHER_GITHUB_WRITE_REPOS" in JS
+assert "ARCHER_REPO_" in JS and "_READ_TOKEN" in JS and "_WRITE_TOKEN" in JS, "Owner sees exact scoped credential variable names"
+
 
 assert "developmentNeedsRefresh(appState.data)" in JS, "Active coding assignments should auto-refresh from read-only state"
 assert "api('/api/state').then(data => { appState.data = data; render(); })" in JS, "Live coding progress must not invoke an AI model or mutate work"
