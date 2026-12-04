@@ -132,9 +132,15 @@ ensure("URLSession" not in DICTATION and "UserDefaults" not in DICTATION and
 ensure("ownerDictateButton" in CONNECTED and "ownerDictationStatus" in CONNECTED and
        "dictationPrefix + recognized" in CONNECTED,
        "dictation fills editable chat text from a dedicated user button")
-ensure("if next != .active { dictation.stop() }" in CONNECTED and
+ensure("if next == .background || (next == .inactive && dictation.isListening)" in CONNECTED and
        ".onDisappear" in CONNECTED and "dictation.stop()" in CONNECTED,
-       "dictation stops on app background and navigating away")
+       "dictation stops on background and navigation without cancelling normal permission sheets")
+ensure("isStarting" in DICTATION and "currentStartAttempt = nil" in DICTATION and
+       DICTATION.count("currentStartAttempt == attempt") >= 3 and
+       "UIApplication.shared.applicationState == .active" in DICTATION,
+       "background and canceled permission requests cannot start a late microphone session")
+ensure("Cancel dictation" in CONNECTED and "!dictation.isStarting" in CONNECTED,
+       "owner may cancel permission prompts and cannot auto-send during startup")
 ensure("!dictation.isListening" in CONNECTED and
        "queuedRequest != nil || dictation.isListening" in CONNECTED,
        "send requires a distinct tap after dictation ends")
