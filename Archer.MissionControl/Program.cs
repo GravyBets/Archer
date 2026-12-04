@@ -1088,6 +1088,50 @@ app.MapGet("/api/projects", async (JsonFileStore store, ProjectDevelopmentWorker
         attemptsToday = ProjectPolicy.AttemptsToday(s, p.Id, DateTimeOffset.UtcNow)
     }).ToArray(), ct)));
 
+// Owner-local, read-only preflight for the actual default-branch sources.
+// This never runs a model, executes repository content, writes to GitHub, or
+// enables work. A successful result is not proof that a PR build will pass.
+app.MapGet("/api/projects/{id:guid}/verify-source", async Task<IResult> (
+    HttpContext context, Guid id, JsonFileStore store, GitHubRepositoryReader reader,
+    ProjectCiVerifier ci, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    var project = await store.ReadAsync(s => s.Projects.SingleOrDefault(p => p.Id == id), ct);
+    if (project is null) return Results.NotFound();
+    if (!ProjectPolicy.ValidRepository(project.Repository))
+        return Results.BadRequest(new { error = "Invalid registered repository." });
+    try
+    {
+        var snapshot = await reader.ListReviewableFilesAsync(
+            "https://github.com/" + project.Repository, ct, fresh: true);
+        var eligible = snapshot.Files.Count(file => ProjectPolicy.Eligible(project, file.Path, file.Size));
+        var workflowActive = await ci.ReadyAsync(project, ct);
+        var ready = !snapshot.Truncated && eligible > 0 && workflowActive;
+        return Results.Ok(new {
+            status = ready ? "source-readable" : "needs-attention",
+            repository = project.Repository,
+            branch = snapshot.Branch,
+            commitSha = snapshot.SnapshotCommitSha,
+            eligibleSourceFiles = eligible,
+            sourceTruncated = snapshot.Truncated,
+            workflowActive,
+            detail = !workflowActive ? "The registered independent CI workflow is not active." :
+                snapshot.Truncated ? "GitHub source inventory is truncated." :
+                eligible == 0 ? "No editable application files were found within approved roots." :
+                "The default-branch source and workflow are reachable. No source was run, coding started, or PR CI verified."
+        });
+    }
+    catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or
+                               ArgumentException or System.Text.Json.JsonException)
+    {
+        // Never include provider errors or credential-bearing request details.
+        return Results.Ok(new {
+            status = "unavailable",
+            detail = "GitHub source could not be verified. Check read permissions, repository allowlist and API limits. No work started."
+        });
+    }
+});
+
 app.MapPost("/api/projects", async Task<IResult> (HttpContext context, RegisterProjectRequest request,
     JsonFileStore store, CancellationToken ct) =>
 {
