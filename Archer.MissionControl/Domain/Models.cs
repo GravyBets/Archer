@@ -264,6 +264,9 @@ public sealed class DevelopmentBatch
     public bool ResumeAfterRestart { get; set; }
     public DateTimeOffset? ExpiresAtUtc { get; set; }
     public int AttemptsRemaining { get; set; }
+    // Original, owner-verified GitHub comment identities used to authorize
+    // bounded amendments. Never automatically replay the same review.
+    public List<long> ReviewCommentIds { get; set; } = [];
     public List<DevelopmentTask> Tasks { get; set; } = [];
 }
 public sealed class DevelopmentTask
