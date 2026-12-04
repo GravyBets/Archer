@@ -173,6 +173,16 @@ assert.equal(elt('homeDevelopmentSetupInstructions').textContent.includes('githu
 const exactPrefix='ARCHER_REPO_0123456789ABCDEF';
 sandbox.appState.projectReadiness[0].credentialPrefix=exactPrefix;
 render(saved);
+assert.equal(elt('homeDevelopmentSource').hidden,true, 'missing registered project id cannot offer a source probe');
+sandbox.appState.projectReadiness[0].id='01234567-89ab-cdef-0123-456789abcdef';
+render(saved);
+assert.equal(elt('homeDevelopmentSource').hidden,false,
+  'the owner can explicitly verify a registered project source');
+assert.match(elt('homeDevelopmentSourceStatus').textContent,/Compare/);
+sandbox.appState.projectReadiness[0].id='../another-project';
+render(saved);
+assert.equal(elt('homeDevelopmentSource').hidden,true,
+  'only a genuine project GUID may be sent to the source preflight');
 assert.match(elt('homeDevelopmentSetupInstructions').textContent,
   /ARCHER_REPO_0123456789ABCDEF_READ_TOKEN/);
 const malicious='GravyBets/GeoShift<script>bad</script>';
