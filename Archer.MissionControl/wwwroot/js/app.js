@@ -180,9 +180,10 @@ function latestDevelopmentPulse(data) {
       const states = (Array.isArray(batch?.tasks) ? batch.tasks : []).map(t => t.status);
       let status = 'Saved, not started', tone = 'idle';
       if (objective.acceptedAtUtc) { status = 'Accepted'; tone = 'done'; }
-      else if (states.includes('Blocked') || objective.planningState === 'Blocked' ||
-               batch?.deliverableStatus === 'Missing evidence') {
+      else if (batch?.deliverableStatus === 'Missing evidence') {
         status = 'Requested deliverables need attention'; tone = 'alert';
+      } else if (states.includes('Blocked') || objective.planningState === 'Blocked') {
+        status = 'Needs attention'; tone = 'alert';
       } else if (states.includes('Testing')) {
         status = 'Checking code'; tone = 'active';
       } else if (states.some(s => s === 'Editing' || s === 'Publishing')) {
