@@ -13,6 +13,58 @@ void Check(bool value, string label)
     if (!value) throw new Exception(label);
     Console.WriteLine("PASS: " + label);
 }
+// No provider calls, credentials, clock waits or real SMS/calls.
+var commNow = DateTimeOffset.Parse("2026-12-04T08:42:00Z");
+var comm = new ArcherState {
+    BriefingPreferences = new BriefingPreferences { TimeZoneId = "UTC", DailyHourLocal = 8,
+        QuietStartHourLocal = 22, QuietEndHourLocal = 7 },
+    CommunicationPreferences = new CommunicationPreferences { DailySmsEnabled = true, UrgentCallsEnabled = true }
+};
+var dailyKey = CommunicationDispatchPolicy.DailyKey(comm.CommunicationPreferences, comm.BriefingPreferences, commNow)!;
+Check(dailyKey == "daily:2026-12-04:UTC" &&
+    CommunicationDispatchPolicy.CanReserve(comm, "Daily briefing", "SMS", dailyKey, commNow),
+    "daily briefing catches restart within its scheduled local hour");
+Check(!CommunicationDispatchPolicy.CanReserve(comm, "Daily briefing", "SMS", dailyKey, commNow.AddHours(1)),
+    "late briefing outside scheduled hour suppressed");
+comm.CommunicationPreferences.DailySmsEnabled = false;
+Check(!CommunicationDispatchPolicy.CanReserve(comm, "Daily briefing", "SMS", dailyKey, commNow),
+    "revoked consent rechecked immediately before reserving");
+comm.CommunicationPreferences.DailySmsEnabled = true;
+comm.CommunicationAttempts.Add(new CommunicationAttempt { Kind = "Daily briefing", Channel = "SMS",
+    DeduplicationKey = dailyKey, CreatedAtUtc = commNow, Status = "Uncertain" });
+Check(!CommunicationDispatchPolicy.CanReserve(comm, "Daily briefing", "SMS", dailyKey, commNow),
+    "ambiguous provider attempt not replayed");
+var downSite = new WebsiteMonitor { Enabled = true, Status = "Down", ConsecutiveFailures = 3,
+    LastCheckedAtUtc = commNow.AddMinutes(-1) };
+var downIncident = new WebsiteIncident { WebsiteMonitorId = downSite.Id, OccurredAtUtc = commNow.AddMinutes(-2) };
+comm.WebsiteMonitors.Add(downSite);
+comm.WebsiteIncidents.Add(downIncident);
+var outageKey = "outage:" + downIncident.Id.ToString("N");
+Check(CommunicationDispatchPolicy.CanReserve(comm, "Verified monitoring threshold", "Call", outageKey, commNow),
+    "fresh three-check unacknowledged outage can reserve approved call");
+downIncident.AcknowledgedAtUtc = commNow;
+Check(!CommunicationDispatchPolicy.CanReserve(comm, "Verified monitoring threshold", "Call", outageKey, commNow),
+    "acknowledgment suppresses stale scheduled call");
+downIncident.AcknowledgedAtUtc = null;
+downSite.LastCheckedAtUtc = commNow.AddSeconds(1);
+Check(!CommunicationDispatchPolicy.CanReserve(comm, "Verified monitoring threshold", "Call", outageKey, commNow),
+    "future-dated monitoring evidence rejected");
+downSite.LastCheckedAtUtc = commNow.AddMinutes(-21);
+Check(!CommunicationDispatchPolicy.CanReserve(comm, "Verified monitoring threshold", "Call", outageKey, commNow),
+    "stale monitoring evidence rejected");
+downSite.LastCheckedAtUtc = commNow;
+comm.BriefingPreferences.QuietStartHourLocal = 8;
+comm.BriefingPreferences.QuietEndHourLocal = 10;
+Check(!CommunicationDispatchPolicy.CanReserve(comm, "Verified monitoring threshold", "Call", outageKey, commNow),
+    "quiet hours checked before call reservation");
+comm.BriefingPreferences.CriticalOverrideQuietHours = true;
+Check(CommunicationDispatchPolicy.CanReserve(comm, "Verified monitoring threshold", "Call", outageKey, commNow),
+    "explicit critical override permits fresh urgent call");
+comm.CommunicationAttempts.Add(new CommunicationAttempt { Channel = "Call", Kind = "Manual test",
+    DeduplicationKey = "manual-call:previous", CreatedAtUtc = commNow });
+Check(!CommunicationDispatchPolicy.CanReserve(comm, "Verified monitoring threshold", "Call", outageKey, commNow),
+    "manual test consumes same daily call cap");
+
 Check(!DevelopmentBatchPolicy.Claim(batch, second, now), "no task skipping");
 Check(DevelopmentBatchPolicy.Claim(batch, first, now) && batch.AttemptsRemaining == 3,
     "first attempt persisted before external action");

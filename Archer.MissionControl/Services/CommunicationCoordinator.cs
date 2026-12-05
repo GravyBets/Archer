@@ -9,8 +9,6 @@ namespace Archer.MissionControl.Services;
 public sealed class CommunicationCoordinator(
     JsonFileStore store, BusinessBriefingComposer composer, TwilioGateway gateway)
 {
-    private static readonly TimeSpan Freshness = TimeSpan.FromMinutes(20);
-
     public async Task<object> GetStatusAsync(CancellationToken ct)
     {
         return await store.ReadAsync(state => new
@@ -28,7 +26,7 @@ public sealed class CommunicationCoordinator(
     public async Task<object> SavePreferencesAsync(
         UpdateCommunicationPreferencesRequest request, CancellationToken ct)
     {
-        if (!request.ConfirmCharges)
+        if ((request.DailySmsEnabled || request.UrgentCallsEnabled) && !request.ConfirmCharges)
             throw new ArgumentException("Confirm you consent to charges before enabling notifications.");
         if ((request.DailySmsEnabled || request.UrgentCallsEnabled) && !gateway.IsConfigured)
             throw new InvalidOperationException("Configure your private Twilio credentials and verified destination before enabling delivery.");
@@ -58,18 +56,13 @@ public sealed class CommunicationCoordinator(
 
         return await store.UpdateAsync<CommunicationAttempt?>(state =>
         {
-            if (state.CommunicationAttempts.Any(x => x.DeduplicationKey == key))
-                return null; // Never retry ambiguous provider attempts without an owner intervention.
-
-            var todayUtc = DateTimeOffset.UtcNow.Date;
-            var count = state.CommunicationAttempts.Count(x =>
-                x.Channel == channel && x.CreatedAtUtc.UtcDateTime.Date == todayUtc);
-            if (count >= (channel == "Call" ? 1 : 3))
-                return null;
+            var now = DateTimeOffset.UtcNow;
+            if (!CommunicationDispatchPolicy.CanReserve(state, kind, channel, key, now))
+                return null; // Dedup, cap, consent, quiet hours and current evidence all rechecked.
 
             var attempt = new CommunicationAttempt
             {
-                Kind = kind, Channel = channel, DeduplicationKey = key
+                Kind = kind, Channel = channel, DeduplicationKey = key, CreatedAtUtc = now
             };
             state.CommunicationAttempts.Insert(0, attempt);
             if (state.CommunicationAttempts.Count > 200)
@@ -146,70 +139,45 @@ public sealed class CommunicationCoordinator(
         return await PlaceCallAsync(speech, "Manual test", "manual-call:" + Guid.NewGuid().ToString("N"), ct);
     }
 
-    private static bool IsQuietHour(BriefingPreferences p, int hour)
-    {
-        if (p.QuietStartHourLocal == p.QuietEndHourLocal) return false;
-        return p.QuietStartHourLocal < p.QuietEndHourLocal
-            ? hour >= p.QuietStartHourLocal && hour < p.QuietEndHourLocal
-            : hour >= p.QuietStartHourLocal || hour < p.QuietEndHourLocal;
-    }
-
     public async Task RunScheduledCheckAsync(CancellationToken ct)
     {
         if (!gateway.IsConfigured) return;
-        var snapshot = await store.ReadAsync(state => new
+        var snapshot = await store.ReadAsync(state =>
         {
-            preferences = state.CommunicationPreferences,
-            briefingPreferences = state.BriefingPreferences,
-            incidents = state.WebsiteIncidents
-                .Where(i => i.Kind == "Outage" && i.AcknowledgedAtUtc is null)
-                .Take(10).ToArray(),
-            monitors = state.WebsiteMonitors.ToArray()
+            var now = DateTimeOffset.UtcNow;
+            var key = CommunicationDispatchPolicy.DailyKey(state.CommunicationPreferences,
+                state.BriefingPreferences, now);
+            var daily = key is not null &&
+                CommunicationDispatchPolicy.CanReserve(state, "Daily briefing", "SMS", key, now)
+                ? key : null;
+            var urgent = state.WebsiteIncidents.Where(i =>
+                CommunicationDispatchPolicy.CanReserve(state, "Verified monitoring threshold", "Call",
+                    "outage:" + i.Id.ToString("N"), now))
+                .OrderByDescending(i => i.OccurredAtUtc).FirstOrDefault();
+            return (Daily: daily, Urgent: urgent,
+                SiteName: urgent is null ? null : state.WebsiteMonitors
+                    .FirstOrDefault(m => m.Id == urgent.WebsiteMonitorId)?.Name);
         }, ct);
-        var now = DateTimeOffset.UtcNow;
-        var tz = TimeZoneInfo.FindSystemTimeZoneById(snapshot.briefingPreferences.TimeZoneId);
-        var local = TimeZoneInfo.ConvertTime(now, tz);
-        var quiet = IsQuietHour(snapshot.briefingPreferences, local.Hour);
 
-        if (snapshot.preferences.DailySmsEnabled &&
-            local.Hour == snapshot.briefingPreferences.DailyHourLocal &&
-            local.Minute is >= 0 and < 5 && !quiet)
+        if (snapshot.Daily is { } daily)
         {
             var report = await composer.BuildAsync(ct);
             var body = report.BriefingText.Replace("\r", "").Replace("\n", " ");
             if (body.Length > 570) body = body[..566] + "…";
-            // A single daily text is reserved BEFORE a provider call.
-            var key = "daily:" + local.ToString("yyyy-MM-dd") + ":" + snapshot.briefingPreferences.TimeZoneId;
-            try { await SendSmsAsync(body, "Daily briefing", key, ct); }
-            catch (InvalidOperationException) { /* duplicate or daily safety limit */ }
+            try { await SendSmsAsync(body, "Daily briefing", daily, ct); }
+            catch (InvalidOperationException) { /* suppressed or provider failure recorded; no retry */ }
         }
 
-        if (!snapshot.preferences.UrgentCallsEnabled ||
-            quiet && !snapshot.briefingPreferences.CriticalOverrideQuietHours)
-            return;
-
-        // Outage alerts: only after three independent failed checks, and only
-        // while the latest check is current. This is not payment/transaction monitoring.
-        foreach (var incident in snapshot.incidents)
+        if (snapshot.Urgent is { } incident && snapshot.SiteName is { } siteName)
         {
-            var site = snapshot.monitors.FirstOrDefault(x => x.Id == incident.WebsiteMonitorId);
-            if (site is null || !site.Enabled || site.Status != "Down" ||
-                site.ConsecutiveFailures < 3 ||
-                site.LastCheckedAtUtc is not { } checkedAt ||
-                checkedAt < now.Subtract(Freshness))
-                continue;
-            var speech = "Archer here. Your website " + site.Name +
+            var speech = "Archer here. Your website " + siteName +
                 " has failed three consecutive availability checks. " +
                 "I can't confirm a full outage, so please review the Operations dashboard. " +
                 "No changes have been made.";
             if (speech.Length > 500) speech = speech[..497] + "...";
-            try
-            {
-                await PlaceCallAsync(speech, "Verified monitoring threshold",
-                    "outage:" + incident.Id.ToString("N"), ct);
-            }
-            catch (InvalidOperationException) { /* duplicate or daily safety limit */ }
-            break; // At most one incident attempted per polling cycle.
+            try { await PlaceCallAsync(speech, "Verified monitoring threshold",
+                "outage:" + incident.Id.ToString("N"), ct); }
+            catch (InvalidOperationException) { /* suppressed or provider failure recorded; no retry */ }
         }
     }
 }
