@@ -37,7 +37,7 @@ for account in archer archergateway; do
 done
 check_private_file() {
   local path="$1"
-  if [[ ! -f "$path" ]]; then fail "Required private configuration file missing: $path"; return; fi
+  if [[ -L "$path" || ! -f "$path" ]]; then fail "Required private configuration must be a regular non-symlink file: $path"; return; fi
   if [[ "$(stat -c '%U' "$path")" != root ]]; then fail "Private file must be root owned: $path"; return; fi
   local perms
   perms="$(stat -c '%a' "$path")"
@@ -107,21 +107,32 @@ if [[ -f "$core" && -f "$gateway" ]]; then
   else fail 'Core companion bridge key missing'; fi
 fi
 
-if command -v ss >/dev/null 2>&1; then
+# Keep this pure address classifier separately testable without a real host.
+check_listener_addresses() {
+  local local_address seen_core=0 seen_gateway=0
   while IFS= read -r local_address; do
     case "$local_address" in
+      127.0.0.1:5087|'[::1]:5087')
+        seen_core=1; pass 'Archer listener is restricted to loopback';;
+      127.0.0.1:5094|'[::1]:5094')
+        seen_gateway=1; pass 'Archer listener is restricted to loopback';;
       *:5087|*:5094)
-        if [[ "$local_address" == "127.0.0.1:5087" || "$local_address" == "[::1]:5087" ||
-              "$local_address" == "127.0.0.1:5094" || "$local_address" == "[::1]:5094" ]]; then
-          pass 'Archer listener is restricted to loopback'
-        else
-          fail 'An Archer listener is exposed on a non-loopback network interface'
-        fi
-        ;;
+        fail 'An Archer listener is exposed on a non-loopback network interface';;
     esac
-  done < <(ss -lntH | awk '{print $4}')
+  done
+  if [[ "$mode" == "--live" ]]; then
+    if (( seen_core == 0 )); then fail 'Core loopback listener missing'; fi
+    if (( seen_gateway == 0 )); then fail 'Private gateway loopback listener missing'; fi
+  fi
+}
+if command -v ss >/dev/null 2>&1; then
+  if listener_addresses="$(ss -lntH | awk '{print $4}')"; then
+    check_listener_addresses <<< "$listener_addresses"
+  else
+    fail 'Cannot inspect Archer network listeners'
+  fi
 else
-  warn 'Install iproute2 and confirm no Archer listener binds outside loopback'
+  fail 'Install iproute2; network listener inspection is required'
 fi
 
 if [[ "$mode" == "--live" ]]; then

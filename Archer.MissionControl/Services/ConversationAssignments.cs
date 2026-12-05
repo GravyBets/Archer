@@ -126,6 +126,7 @@ public static class ConversationAssignments
         {
             if (batch.Tasks.Any(t => t.Status == "Blocked") ||
                 batch.DeliverableStatus == "Missing evidence") return "needs attention";
+            if (batch.DeliverableStatus == "Metadata pending") return "checking PR description";
             if (batch.Tasks.Count > 0 && batch.Tasks.All(t => t.Status == "Verified"))
                 return o.Continuous && o.PlanningState is ("Planning" or "Reassessment queued" or "Batch created")
                     ? "reassessing" : batch.DeliverableStatus == "Evidence checked"

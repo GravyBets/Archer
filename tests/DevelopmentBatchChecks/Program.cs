@@ -13,6 +13,58 @@ void Check(bool value, string label)
     if (!value) throw new Exception(label);
     Console.WriteLine("PASS: " + label);
 }
+// No provider calls, credentials, clock waits or real SMS/calls.
+var commNow = DateTimeOffset.Parse("2026-12-04T08:42:00Z");
+var comm = new ArcherState {
+    BriefingPreferences = new BriefingPreferences { TimeZoneId = "UTC", DailyHourLocal = 8,
+        QuietStartHourLocal = 22, QuietEndHourLocal = 7 },
+    CommunicationPreferences = new CommunicationPreferences { DailySmsEnabled = true, UrgentCallsEnabled = true }
+};
+var dailyKey = CommunicationDispatchPolicy.DailyKey(comm.CommunicationPreferences, comm.BriefingPreferences, commNow)!;
+Check(dailyKey == "daily:2026-12-04:UTC" &&
+    CommunicationDispatchPolicy.CanReserve(comm, "Daily briefing", "SMS", dailyKey, commNow),
+    "daily briefing catches restart within its scheduled local hour");
+Check(!CommunicationDispatchPolicy.CanReserve(comm, "Daily briefing", "SMS", dailyKey, commNow.AddHours(1)),
+    "late briefing outside scheduled hour suppressed");
+comm.CommunicationPreferences.DailySmsEnabled = false;
+Check(!CommunicationDispatchPolicy.CanReserve(comm, "Daily briefing", "SMS", dailyKey, commNow),
+    "revoked consent rechecked immediately before reserving");
+comm.CommunicationPreferences.DailySmsEnabled = true;
+comm.CommunicationAttempts.Add(new CommunicationAttempt { Kind = "Daily briefing", Channel = "SMS",
+    DeduplicationKey = dailyKey, CreatedAtUtc = commNow, Status = "Uncertain" });
+Check(!CommunicationDispatchPolicy.CanReserve(comm, "Daily briefing", "SMS", dailyKey, commNow),
+    "ambiguous provider attempt not replayed");
+var downSite = new WebsiteMonitor { Enabled = true, Status = "Down", ConsecutiveFailures = 3,
+    LastCheckedAtUtc = commNow.AddMinutes(-1) };
+var downIncident = new WebsiteIncident { WebsiteMonitorId = downSite.Id, OccurredAtUtc = commNow.AddMinutes(-2) };
+comm.WebsiteMonitors.Add(downSite);
+comm.WebsiteIncidents.Add(downIncident);
+var outageKey = "outage:" + downIncident.Id.ToString("N");
+Check(CommunicationDispatchPolicy.CanReserve(comm, "Verified monitoring threshold", "Call", outageKey, commNow),
+    "fresh three-check unacknowledged outage can reserve approved call");
+downIncident.AcknowledgedAtUtc = commNow;
+Check(!CommunicationDispatchPolicy.CanReserve(comm, "Verified monitoring threshold", "Call", outageKey, commNow),
+    "acknowledgment suppresses stale scheduled call");
+downIncident.AcknowledgedAtUtc = null;
+downSite.LastCheckedAtUtc = commNow.AddSeconds(1);
+Check(!CommunicationDispatchPolicy.CanReserve(comm, "Verified monitoring threshold", "Call", outageKey, commNow),
+    "future-dated monitoring evidence rejected");
+downSite.LastCheckedAtUtc = commNow.AddMinutes(-21);
+Check(!CommunicationDispatchPolicy.CanReserve(comm, "Verified monitoring threshold", "Call", outageKey, commNow),
+    "stale monitoring evidence rejected");
+downSite.LastCheckedAtUtc = commNow;
+comm.BriefingPreferences.QuietStartHourLocal = 8;
+comm.BriefingPreferences.QuietEndHourLocal = 10;
+Check(!CommunicationDispatchPolicy.CanReserve(comm, "Verified monitoring threshold", "Call", outageKey, commNow),
+    "quiet hours checked before call reservation");
+comm.BriefingPreferences.CriticalOverrideQuietHours = true;
+Check(CommunicationDispatchPolicy.CanReserve(comm, "Verified monitoring threshold", "Call", outageKey, commNow),
+    "explicit critical override permits fresh urgent call");
+comm.CommunicationAttempts.Add(new CommunicationAttempt { Channel = "Call", Kind = "Manual test",
+    DeduplicationKey = "manual-call:previous", CreatedAtUtc = commNow });
+Check(!CommunicationDispatchPolicy.CanReserve(comm, "Verified monitoring threshold", "Call", outageKey, commNow),
+    "manual test consumes same daily call cap");
+
 Check(!DevelopmentBatchPolicy.Claim(batch, second, now), "no task skipping");
 Check(DevelopmentBatchPolicy.Claim(batch, first, now) && batch.AttemptsRemaining == 3,
     "first attempt persisted before external action");
@@ -345,10 +397,23 @@ var continuousBatch = new DevelopmentBatch
     Continuous = true, PlanningCycles = 1, ExpiresAtUtc = continuousObjective.DelegatedUntilUtc,
     WorkspaceHeadSha = firstHead, WorkspaceBranch = "archer/draft-123456789abc",
     WorkspacePullRequestNumber = 42, WorkspaceBaseBranch = "main",
+    DeliverableStatus = "Evidence checked",
     Tasks = [new DevelopmentTask { Instruction = "First verified change", Status = "Verified", Attempts = 2,
         Proposal = new CodeProposal { Repository = continuousProject.Repository, PublishedHeadSha = firstHead, BranchName = "archer/draft-123456789abc", BaseBranch = "main", PullRequestNumber = 42 } }]
 };
 Check(ContinuousObjectivePolicy.RemainingAttempts(continuousObjective, continuousBatch) == 2, "continuous allowance counts earlier-cycle repairs");
+foreach (var evidenceStatus in new[] { "Missing evidence", "Metadata pending", "Not assessed" })
+{
+    continuousBatch.DeliverableStatus = evidenceStatus;
+    Check(!ContinuousObjectivePolicy.CanContinue(continuousProject, continuousObjective, continuousBatch, now),
+        "no paid reassessment without reviewed artifacts: " + evidenceStatus);
+    var stopped = new ProjectObjective { Continuous = true, PlanningState = "Batch created",
+        DelegatedUntilUtc = now.AddHours(1) };
+    ContinuousObjectivePolicy.Reconcile(continuousProject, stopped, continuousBatch, now);
+    Check(stopped.PlanningState == "Blocked" && stopped.DelegatedUntilUtc is null,
+        "incomplete evidence stops even a CI-verified cycle");
+}
+continuousBatch.DeliverableStatus = "Evidence checked";
 ContinuousObjectivePolicy.Reconcile(continuousProject, continuousObjective, continuousBatch, now);
 Check(continuousObjective.PlanningState == "Reassessment queued", "only fully verified cycle queues reassessment");
 Check(ContinuousObjectivePolicy.Claim(continuousProject, continuousObjective, continuousBatch, now), "continuous planning reserves next call");
@@ -357,6 +422,7 @@ Check(!ContinuousObjectivePolicy.Append(continuousProject, continuousObjective, 
 var extraTasks = new[] { new DevelopmentTask { Instruction = "Next change" } };
 Check(!ContinuousObjectivePolicy.Append(continuousProject, continuousObjective, continuousBatch, extraTasks, 0, now), "reassessment cannot overrun project quota");
 Check(ContinuousObjectivePolicy.Append(continuousProject, continuousObjective, continuousBatch, extraTasks, 5, now), "verified workspace gains another cycle");
+Check(continuousBatch.DeliverableStatus == "Not assessed", "new cycle invalidates prior deliverable readiness");
 Check(continuousBatch.Armed && continuousBatch.Tasks.Count == 2 && continuousBatch.PlanningCycles == 2 &&
     continuousBatch.WorkspaceHeadSha == firstHead && continuousBatch.WorkspacePullRequestNumber == 42 &&
     continuousBatch.AttemptsRemaining == 2 && continuousBatch.ExpiresAtUtc == now.AddHours(4), "same draft, history, deadline and total budget preserved");
@@ -366,6 +432,7 @@ extraTasks[0].Status = "Testing";
 extraTasks[0].Proposal = new CodeProposal { Repository = continuousProject.Repository, PublishedHeadSha = new string('b',40), BranchName = continuousBatch.WorkspaceBranch, BaseBranch = "main", PullRequestNumber = 42 };
 continuousBatch.WorkspaceHeadSha = extraTasks[0].Proposal.PublishedHeadSha;
 DevelopmentBatchPolicy.CompleteCi(continuousBatch, extraTasks[0], "Verified", "passed");
+continuousBatch.DeliverableStatus = "Evidence checked"; // worker has audited exact new head
 ContinuousObjectivePolicy.Reconcile(continuousProject, continuousObjective, continuousBatch, now);
 Check(ContinuousObjectivePolicy.Claim(continuousProject, continuousObjective, continuousBatch, now), "third and final permitted planning cycle reserved");
 var third = new DevelopmentTask { Instruction = "Final change" };
@@ -375,6 +442,7 @@ third.Status = "Testing"; third.Attempts = 1;
 third.Proposal = new CodeProposal { Repository = continuousProject.Repository, PublishedHeadSha = new string('c',40), BranchName = continuousBatch.WorkspaceBranch, BaseBranch = "main", PullRequestNumber = 42 };
 continuousBatch.WorkspaceHeadSha = third.Proposal.PublishedHeadSha;
 DevelopmentBatchPolicy.CompleteCi(continuousBatch, third, "Verified", "passed");
+continuousBatch.DeliverableStatus = "Evidence checked";
 ContinuousObjectivePolicy.Reconcile(continuousProject, continuousObjective, continuousBatch, now);
 Check(continuousObjective.PlanningState == "Review required" && continuousObjective.DelegatedUntilUtc is null &&
     continuousObjective.AcceptedAtUtc is null, "limits stop work without self-acceptance or renewal");
@@ -575,7 +643,29 @@ Check(phoneRow.GetProperty("verifiedTasks").GetInt32() == 1 &&
     phoneRow.GetProperty("totalTasks").GetInt32() == 2 &&
     phoneRow.GetProperty("reviewUrl").ValueKind == System.Text.Json.JsonValueKind.Null,
     "unverified coding never exposes a ready-for-review link");
+phoneBatch.Tasks[1].Status = "Blocked";
+phoneBatch.Tasks[1].Proposal = new CodeProposal { Repository = phoneProject.Repository, PullRequestNumber = 42 };
+phoneBatch.DeliverableStatus = "Missing evidence";
+phoneBatch.DeliverableDetail = "Requested regression test missing.";
+phoneRow = System.Text.Json.JsonSerializer.SerializeToElement(
+    CompanionBridge.Overview(phoneOverviewState), new System.Text.Json.JsonSerializerOptions(
+        System.Text.Json.JsonSerializerDefaults.Web)).GetProperty("assignments")[0];
+Check(phoneRow.GetProperty("status").GetString() == "needs attention" &&
+    phoneRow.GetProperty("deliverableDetail").GetString() == "Requested regression test missing." &&
+    phoneRow.GetProperty("reviewUrl").ValueKind == System.Text.Json.JsonValueKind.Null &&
+    phoneRow.GetProperty("inspectionUrl").GetString() == "https://github.com/GravyBets/GeoShift/pull/42",
+    "phone explains a blocked deliverable and supplies inspection, never review-ready approval");
+phoneBatch.Tasks[1].Proposal.Repository = "other/repository";
+Check(CompanionBridge.BlockedInspectionUrl(phoneProject, phoneObjective, phoneBatch) is null,
+    "foreign proposal cannot become a mobile inspection link");
+phoneBatch.Tasks[1].Proposal = null;
 phoneBatch.Tasks[1].Status = "Verified";
+phoneBatch.DeliverableStatus = "Metadata pending";
+Check(CompanionBridge.VerifiedReviewUrl(phoneProject, phoneObjective, [phoneBatch]) is null &&
+    ConversationAssignments.PlainStatus(phoneObjective, [phoneBatch]) == "checking PR description",
+    "phone cannot call a pending metadata change review-ready");
+phoneBatch.DeliverableStatus = "Evidence checked";
+phoneBatch.DeliverableDetail = null;
 phoneBatch.Armed = true;
 Check(CompanionBridge.VerifiedReviewUrl(phoneProject, phoneObjective, [phoneBatch]) is null,
     "armed coding cannot be falsely presented to the phone as complete");
@@ -872,6 +962,31 @@ Check(readyReply.Contains("ready for owner review") &&
 Check(ConversationDraftReviewStatus.Answer(new ArcherState(), ownerDraftMessage)
     .Contains("don't have a recorded draft PR"),
     "missing review state gives an honest bounded answer instead of inventing a PR");
+
+// Explicit PR numbers must not silently select a newer or active draft.
+var newerDraft = new DevelopmentBatch {
+    ProjectId = revisionProject.Id, CreatedAtUtc = now.AddMinutes(1),
+    Tasks = [new DevelopmentTask { Status = "Testing",
+        Proposal = new CodeProposal { Repository = revisionProject.Repository, PullRequestNumber = 6 } }]
+};
+revisionState.DevelopmentBatches.Add(newerDraft);
+Check(ConversationDraftReviewStatus.Answer(revisionState, "What's the status of GeoShift PR #5?")
+    .Contains("https://github.com/GravyBets/GeoShift/pull/5") &&
+    !ConversationDraftReviewStatus.Answer(revisionState, "What's the status of GeoShift PR #5?")
+    .Contains("/pull/6"), "explicit PR number wins over a more recent active draft");
+Check(ConversationDraftReviewStatus.Answer(revisionState, "Check GeoShift PR #999")
+    .Contains("don't have a recorded draft PR"), "unknown number never redirects to a different PR");
+inReview.Status = "Blocked";
+reviewBatch.DeliverableStatus = "Missing evidence";
+reviewBatch.DeliverableDetail = "Requested regression test was not published.";
+Check(ConversationDraftReviewStatus.Answer(revisionState, "Status of GeoShift PR #5")
+    .Contains("Requested regression test was not published"), "blocked review reports actual missing artifact");
+inReview.Status = "Verified";
+reviewBatch.DeliverableStatus = "Metadata pending";
+Check(ConversationDraftReviewStatus.Answer(revisionState, "Status of GeoShift PR #5")
+    .Contains("description update is still pending"), "pending metadata is not called ready");
+reviewBatch.DeliverableStatus = "Evidence checked";
+revisionState.DevelopmentBatches.Remove(newerDraft);
 
 // The exact owner voice transcript revealed two failures: "orb" became
 // "word", then an AI follow-up contradicted a genuinely saved change.
