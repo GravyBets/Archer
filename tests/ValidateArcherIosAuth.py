@@ -139,6 +139,10 @@ ensure("isStarting" in DICTATION and "currentStartAttempt = nil" in DICTATION an
        DICTATION.count("currentStartAttempt == attempt") >= 3 and
        "UIApplication.shared.applicationState == .active" in DICTATION,
        "background and canceled permission requests cannot start a late microphone session")
+ensure("for _ in 0..<20" in DICTATION and DICTATION.count("await awaitForeground(attempt)") == 2 and
+       "UIApplication.shared.applicationState != .background" in DICTATION and
+       "!Task.isCancelled" in DICTATION and "Tap Dictate again when the app is active" in DICTATION,
+       "permission-sheet foreground recovery is bounded, cancellable and never leaves a stale requesting state")
 ensure("Cancel dictation" in CONNECTED and "!dictation.isStarting" in CONNECTED,
        "owner may cancel permission prompts and cannot auto-send during startup")
 ensure("!dictation.isListening" in CONNECTED and

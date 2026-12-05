@@ -345,10 +345,23 @@ var continuousBatch = new DevelopmentBatch
     Continuous = true, PlanningCycles = 1, ExpiresAtUtc = continuousObjective.DelegatedUntilUtc,
     WorkspaceHeadSha = firstHead, WorkspaceBranch = "archer/draft-123456789abc",
     WorkspacePullRequestNumber = 42, WorkspaceBaseBranch = "main",
+    DeliverableStatus = "Evidence checked",
     Tasks = [new DevelopmentTask { Instruction = "First verified change", Status = "Verified", Attempts = 2,
         Proposal = new CodeProposal { Repository = continuousProject.Repository, PublishedHeadSha = firstHead, BranchName = "archer/draft-123456789abc", BaseBranch = "main", PullRequestNumber = 42 } }]
 };
 Check(ContinuousObjectivePolicy.RemainingAttempts(continuousObjective, continuousBatch) == 2, "continuous allowance counts earlier-cycle repairs");
+foreach (var evidenceStatus in new[] { "Missing evidence", "Metadata pending", "Not assessed" })
+{
+    continuousBatch.DeliverableStatus = evidenceStatus;
+    Check(!ContinuousObjectivePolicy.CanContinue(continuousProject, continuousObjective, continuousBatch, now),
+        "no paid reassessment without reviewed artifacts: " + evidenceStatus);
+    var stopped = new ProjectObjective { Continuous = true, PlanningState = "Batch created",
+        DelegatedUntilUtc = now.AddHours(1) };
+    ContinuousObjectivePolicy.Reconcile(continuousProject, stopped, continuousBatch, now);
+    Check(stopped.PlanningState == "Blocked" && stopped.DelegatedUntilUtc is null,
+        "incomplete evidence stops even a CI-verified cycle");
+}
+continuousBatch.DeliverableStatus = "Evidence checked";
 ContinuousObjectivePolicy.Reconcile(continuousProject, continuousObjective, continuousBatch, now);
 Check(continuousObjective.PlanningState == "Reassessment queued", "only fully verified cycle queues reassessment");
 Check(ContinuousObjectivePolicy.Claim(continuousProject, continuousObjective, continuousBatch, now), "continuous planning reserves next call");
@@ -357,6 +370,7 @@ Check(!ContinuousObjectivePolicy.Append(continuousProject, continuousObjective, 
 var extraTasks = new[] { new DevelopmentTask { Instruction = "Next change" } };
 Check(!ContinuousObjectivePolicy.Append(continuousProject, continuousObjective, continuousBatch, extraTasks, 0, now), "reassessment cannot overrun project quota");
 Check(ContinuousObjectivePolicy.Append(continuousProject, continuousObjective, continuousBatch, extraTasks, 5, now), "verified workspace gains another cycle");
+Check(continuousBatch.DeliverableStatus == "Not assessed", "new cycle invalidates prior deliverable readiness");
 Check(continuousBatch.Armed && continuousBatch.Tasks.Count == 2 && continuousBatch.PlanningCycles == 2 &&
     continuousBatch.WorkspaceHeadSha == firstHead && continuousBatch.WorkspacePullRequestNumber == 42 &&
     continuousBatch.AttemptsRemaining == 2 && continuousBatch.ExpiresAtUtc == now.AddHours(4), "same draft, history, deadline and total budget preserved");
@@ -366,6 +380,7 @@ extraTasks[0].Status = "Testing";
 extraTasks[0].Proposal = new CodeProposal { Repository = continuousProject.Repository, PublishedHeadSha = new string('b',40), BranchName = continuousBatch.WorkspaceBranch, BaseBranch = "main", PullRequestNumber = 42 };
 continuousBatch.WorkspaceHeadSha = extraTasks[0].Proposal.PublishedHeadSha;
 DevelopmentBatchPolicy.CompleteCi(continuousBatch, extraTasks[0], "Verified", "passed");
+continuousBatch.DeliverableStatus = "Evidence checked"; // worker has audited exact new head
 ContinuousObjectivePolicy.Reconcile(continuousProject, continuousObjective, continuousBatch, now);
 Check(ContinuousObjectivePolicy.Claim(continuousProject, continuousObjective, continuousBatch, now), "third and final permitted planning cycle reserved");
 var third = new DevelopmentTask { Instruction = "Final change" };
@@ -375,6 +390,7 @@ third.Status = "Testing"; third.Attempts = 1;
 third.Proposal = new CodeProposal { Repository = continuousProject.Repository, PublishedHeadSha = new string('c',40), BranchName = continuousBatch.WorkspaceBranch, BaseBranch = "main", PullRequestNumber = 42 };
 continuousBatch.WorkspaceHeadSha = third.Proposal.PublishedHeadSha;
 DevelopmentBatchPolicy.CompleteCi(continuousBatch, third, "Verified", "passed");
+continuousBatch.DeliverableStatus = "Evidence checked";
 ContinuousObjectivePolicy.Reconcile(continuousProject, continuousObjective, continuousBatch, now);
 Check(continuousObjective.PlanningState == "Review required" && continuousObjective.DelegatedUntilUtc is null &&
     continuousObjective.AcceptedAtUtc is null, "limits stop work without self-acceptance or renewal");
