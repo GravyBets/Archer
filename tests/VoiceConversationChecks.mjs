@@ -471,4 +471,46 @@ check('explicit standby opt-in starts wake-only listening and never submits back
   assert.equal(rec.starts,starts);
   assert.equal(rec.active,false);
 });
+check('selected 1.5-second pause is honored in actual recognition, not just the slider',()=>{
+  elt('voicePauseSlider').value='1.5';
+  elt('voicePauseSlider').dispatch('input');
+  elt('voiceInputButton').dispatch('click');
+  rec.push('Hey Archer check my work');
+  const count=requests.length;
+  advance(1499);
+  assert.equal(requests.length,count);
+  advance(1);
+  assert.equal(requests.length,count+1);
+  assert.equal(requests.at(-1).message,'check my work');
+  elt('chatText').value='';
+  presence.reply('Ready.');
+  speechSynthesis.finish();
+  advance(300);
+  assert.equal(rec.active,true);
+  elt('voicePauseSlider').value='0.5';
+  elt('voicePauseSlider').dispatch('input');
+  rec.push('one more thing');
+  advance(499);
+  assert.equal(requests.length,count+1);
+  advance(1);
+  assert.equal(requests.length,count+2);
+  assert.equal(requests.at(-1).message,'one more thing');
+  elt('chatText').value='';
+  presence.reply('Go ahead.');
+  const oldUtterance=pendingUtterance;
+  // User disables spoken replies while a response is playing.
+  elt('voiceReadToggle').checked=false;
+  elt('voiceReadToggle').dispatch('change');
+  advance(300);
+  assert.equal(rec.active,true);
+  // A delayed browser callback from cancelled playback must not break
+  // a subsequent listening turn or restart the session a second time.
+  oldUtterance.onerror?.({error:'audio-busy'});
+  oldUtterance.onend?.();
+  advance(300);
+  assert.equal(rec.active,true);
+  assert.equal(requests.length,count+2);
+  elt('voiceEndConversation').dispatch('click');
+  assert.equal(rec.active,false);
+});
 console.log('PASS:',cases,'voice quality guard, preview, private diagnostics, wake-once, 2-minute standby, privacy and failures');

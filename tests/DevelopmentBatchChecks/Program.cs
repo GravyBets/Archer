@@ -873,6 +873,31 @@ Check(ConversationDraftReviewStatus.Answer(new ArcherState(), ownerDraftMessage)
     .Contains("don't have a recorded draft PR"),
     "missing review state gives an honest bounded answer instead of inventing a PR");
 
+// Explicit PR numbers must not silently select a newer or active draft.
+var newerDraft = new DevelopmentBatch {
+    ProjectId = revisionProject.Id, CreatedAtUtc = now.AddMinutes(1),
+    Tasks = [new DevelopmentTask { Status = "Testing",
+        Proposal = new CodeProposal { Repository = revisionProject.Repository, PullRequestNumber = 6 } }]
+};
+revisionState.DevelopmentBatches.Add(newerDraft);
+Check(ConversationDraftReviewStatus.Answer(revisionState, "What's the status of GeoShift PR #5?")
+    .Contains("https://github.com/GravyBets/GeoShift/pull/5") &&
+    !ConversationDraftReviewStatus.Answer(revisionState, "What's the status of GeoShift PR #5?")
+    .Contains("/pull/6"), "explicit PR number wins over a more recent active draft");
+Check(ConversationDraftReviewStatus.Answer(revisionState, "Check GeoShift PR #999")
+    .Contains("don't have a recorded draft PR"), "unknown number never redirects to a different PR");
+inReview.Status = "Blocked";
+reviewBatch.DeliverableStatus = "Missing evidence";
+reviewBatch.DeliverableDetail = "Requested regression test was not published.";
+Check(ConversationDraftReviewStatus.Answer(revisionState, "Status of GeoShift PR #5")
+    .Contains("Requested regression test was not published"), "blocked review reports actual missing artifact");
+inReview.Status = "Verified";
+reviewBatch.DeliverableStatus = "Metadata pending";
+Check(ConversationDraftReviewStatus.Answer(revisionState, "Status of GeoShift PR #5")
+    .Contains("description update is still pending"), "pending metadata is not called ready");
+reviewBatch.DeliverableStatus = "Evidence checked";
+revisionState.DevelopmentBatches.Remove(newerDraft);
+
 // The exact owner voice transcript revealed two failures: "orb" became
 // "word", then an AI follow-up contradicted a genuinely saved change.
 // Real owner review comment from GeoShift PR #5, treated as read-only data.
