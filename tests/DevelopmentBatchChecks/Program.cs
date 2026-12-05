@@ -643,7 +643,29 @@ Check(phoneRow.GetProperty("verifiedTasks").GetInt32() == 1 &&
     phoneRow.GetProperty("totalTasks").GetInt32() == 2 &&
     phoneRow.GetProperty("reviewUrl").ValueKind == System.Text.Json.JsonValueKind.Null,
     "unverified coding never exposes a ready-for-review link");
+phoneBatch.Tasks[1].Status = "Blocked";
+phoneBatch.Tasks[1].Proposal = new CodeProposal { Repository = phoneProject.Repository, PullRequestNumber = 42 };
+phoneBatch.DeliverableStatus = "Missing evidence";
+phoneBatch.DeliverableDetail = "Requested regression test missing.";
+phoneRow = System.Text.Json.JsonSerializer.SerializeToElement(
+    CompanionBridge.Overview(phoneOverviewState), new System.Text.Json.JsonSerializerOptions(
+        System.Text.Json.JsonSerializerDefaults.Web)).GetProperty("assignments")[0];
+Check(phoneRow.GetProperty("status").GetString() == "needs attention" &&
+    phoneRow.GetProperty("deliverableDetail").GetString() == "Requested regression test missing." &&
+    phoneRow.GetProperty("reviewUrl").ValueKind == System.Text.Json.JsonValueKind.Null &&
+    phoneRow.GetProperty("inspectionUrl").GetString() == "https://github.com/GravyBets/GeoShift/pull/42",
+    "phone explains a blocked deliverable and supplies inspection, never review-ready approval");
+phoneBatch.Tasks[1].Proposal.Repository = "other/repository";
+Check(CompanionBridge.BlockedInspectionUrl(phoneProject, phoneObjective, phoneBatch) is null,
+    "foreign proposal cannot become a mobile inspection link");
+phoneBatch.Tasks[1].Proposal = null;
 phoneBatch.Tasks[1].Status = "Verified";
+phoneBatch.DeliverableStatus = "Metadata pending";
+Check(CompanionBridge.VerifiedReviewUrl(phoneProject, phoneObjective, [phoneBatch]) is null &&
+    ConversationAssignments.PlainStatus(phoneObjective, [phoneBatch]) == "checking PR description",
+    "phone cannot call a pending metadata change review-ready");
+phoneBatch.DeliverableStatus = "Evidence checked";
+phoneBatch.DeliverableDetail = null;
 phoneBatch.Armed = true;
 Check(CompanionBridge.VerifiedReviewUrl(phoneProject, phoneObjective, [phoneBatch]) is null,
     "armed coding cannot be falsely presented to the phone as complete");

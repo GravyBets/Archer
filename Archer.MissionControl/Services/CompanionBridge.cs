@@ -38,8 +38,8 @@ public static class CompanionBridge
         if (o.Continuous && o.PlanningState is "Planning" or "Reassessment queued" or "Batch created")
             return null;
         var batch = related.LastOrDefault();
-        if (batch is null || batch.Armed || batch.Tasks.Count == 0 ||
-            batch.Tasks.Any(t => t.Status != "Verified"))
+        if (batch is null || batch.Armed || batch.DeliverableStatus != "Evidence checked" ||
+            batch.Tasks.Count == 0 || batch.Tasks.Any(t => t.Status != "Verified"))
             return null;
         var number = batch.WorkspacePullRequestNumber ??
             batch.Tasks.LastOrDefault()?.Proposal?.PullRequestNumber;
@@ -47,6 +47,21 @@ public static class CompanionBridge
             return null;
         // This is a recorded review location, not a fresh CI attestation.
         return "https://github.com/" + p.Repository + "/pull/" + number;
+    }
+
+    // A distinct inspection link does not imply review readiness or approval.
+    public static string? BlockedInspectionUrl(ManagedProject p, ProjectObjective o, DevelopmentBatch? batch)
+    {
+        if (!ProjectPolicy.ValidRepository(p.Repository) || SelfDevelopmentPolicy.IsSelf(p.Repository) ||
+            batch is null || batch.ProjectId != p.Id || batch.ObjectiveId != o.Id ||
+            batch.Armed || batch.DeliverableStatus != "Missing evidence" ||
+            batch.Tasks.Any(t => t.Status is "Editing" or "Publishing" or "Testing"))
+            return null;
+        var proposal = batch.Tasks.LastOrDefault(t => t.Proposal?.PullRequestNumber is > 0)?.Proposal;
+        if (proposal is null || !string.Equals(proposal.Repository, p.Repository, StringComparison.OrdinalIgnoreCase) ||
+            (batch.WorkspacePullRequestNumber is > 0 && batch.WorkspacePullRequestNumber != proposal.PullRequestNumber))
+            return null;
+        return "https://github.com/" + p.Repository + "/pull/" + proposal.PullRequestNumber;
     }
 
     public static object Overview(ArcherState s) => new
@@ -62,7 +77,11 @@ public static class CompanionBridge
                 o.Id, project = p.Name, title = o.Description, status,
                 verifiedTasks = latest?.Tasks.Count(t => t.Status == "Verified") ?? 0,
                 totalTasks = latest?.Tasks.Count ?? 0,
-                reviewUrl = status == "ready for review" ? VerifiedReviewUrl(p, o, related) : null
+                deliverableStatus = latest?.DeliverableStatus,
+                deliverableDetail = latest?.DeliverableDetail is { } detail
+                    ? detail[..Math.Min(detail.Length, 800)] : null,
+                reviewUrl = status == "ready for review" ? VerifiedReviewUrl(p, o, related) : null,
+                inspectionUrl = status == "needs attention" ? BlockedInspectionUrl(p, o, latest) : null
             };
         })).TakeLast(40).ToArray(),
         research = s.Missions.Where(m => m.Summary == "Owner-authorized conversational research").Take(20).Select(m => new { m.Id, m.Title, m.Status,

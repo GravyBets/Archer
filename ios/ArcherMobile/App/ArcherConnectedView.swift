@@ -125,8 +125,15 @@ struct ArcherConnectedView: View {
                                     .font(.caption)
                                     .tint(.cyan)
                             }
+                            if let detail = item.deliverableDetail, !detail.isEmpty {
+                                Text(detail).font(.caption).foregroundStyle(.secondary)
+                                    .accessibilityIdentifier("ownerDeliverableEvidence")
+                            }
                             if let link = item.recordedReviewURL {
                                 Link("Review recorded draft on GitHub", destination: link)
+                                    .font(.subheadline.weight(.semibold))
+                            } else if let link = item.recordedInspectionURL {
+                                Link("Inspect blocked draft on GitHub", destination: link)
                                     .font(.subheadline.weight(.semibold))
                             }
                         }.padding(.vertical,6)

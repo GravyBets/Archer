@@ -158,6 +158,10 @@ ensure("recordedReviewURL" in CLIENT and 'parts.host == "github.com"' in CLIENT 
        '"https"' in CLIENT, "review-only GitHub links require exact HTTPS origin")
 ensure("ProgressView(value: Double(done), total: Double(total))" in CONNECTED and
        "item.recordedReviewURL" in CONNECTED, "iPhone work tab displays actual verified progress and review link")
+ensure("let deliverableDetail: String?" in CLIENT and "let inspectionUrl: String?" in CLIENT and
+       'guard status == "needs attention"' in CLIENT and "validatedGitHubPR(inspectionUrl)" in CLIENT and
+       "item.recordedInspectionURL" in CONNECTED and "ownerDeliverableEvidence" in CONNECTED,
+       "blocked owner work has bounded evidence and inspection-only link, without approval or merge")
 ensure('DisclosureGroup("Recorded work · last 12 hours")' in CONNECTED,
        "iPhone can show recorded local overnight work with no push")
 ensure(".onChange(of: scenePhase)" in CONNECTED and "await reload()" in CONNECTED and
