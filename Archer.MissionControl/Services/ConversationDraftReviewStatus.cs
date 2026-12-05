@@ -17,6 +17,22 @@ public static class ConversationDraftReviewStatus
         @"\b(?:revis\w*|review\w*|chang\w*|fix\w*|edit\w*|updat\w*|progress|status|test\w*|check\w*|work\w*|merg\w*)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
 
+    private static readonly Regex NumberTerms = new(
+        @"\b(?:pr|pull\s+request)\s*#?\s*([0-9]+)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+
+    private static int? RecordedNumber(DevelopmentBatch batch, ManagedProject project)
+    {
+        var proposal = batch.Tasks.LastOrDefault(t => t.Proposal?.PullRequestNumber is > 0)?.Proposal;
+        if (proposal is null ||
+            !string.Equals(proposal.Repository, project.Repository, StringComparison.OrdinalIgnoreCase))
+            return null;
+        if (batch.WorkspacePullRequestNumber is > 0 &&
+            batch.WorkspacePullRequestNumber != proposal.PullRequestNumber)
+            return null; // inconsistent saved identities must not select a different PR
+        return proposal.PullRequestNumber;
+    }
+
     public static bool IsRequest(string message)
     {
         if (string.IsNullOrWhiteSpace(message) || message.Length > 3000) return false;
@@ -28,8 +44,7 @@ public static class ConversationDraftReviewStatus
         var candidates = state.DevelopmentBatches
             .Select(batch => (Batch: batch, Project: state.Projects.SingleOrDefault(p => p.Id == batch.ProjectId)))
             .Where(x => x.Project is not null && ProjectPolicy.ValidRepository(x.Project.Repository) &&
-                x.Batch.Tasks.Any(t => t.Proposal?.PullRequestNumber is > 0 &&
-                    t.Proposal.Repository.Equals(x.Project.Repository, StringComparison.OrdinalIgnoreCase)))
+                RecordedNumber(x.Batch, x.Project) is > 0)
             .ToArray();
         var requested = state.Projects
             .Where(p => message.Contains(p.Name, StringComparison.OrdinalIgnoreCase) ||
@@ -38,6 +53,18 @@ public static class ConversationDraftReviewStatus
             .ToArray();
         if (requested.Length == 1)
             candidates = candidates.Where(x => x.Project!.Id == requested[0].Id).ToArray();
+        else if (requested.Length > 1)
+            return "Please name one project so I can identify the correct recorded draft. Nothing was authorized.";
+
+        var numberMatch = NumberTerms.Match(message);
+        if (numberMatch.Success)
+        {
+            if (!int.TryParse(numberMatch.Groups[1].Value, out var requestedNumber) || requestedNumber <= 0)
+                return "That is not a valid pull request number. Nothing was authorized.";
+            candidates = candidates.Where(x => RecordedNumber(x.Batch, x.Project!) == requestedNumber).ToArray();
+            if (candidates.Select(x => x.Project!.Repository).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)
+                return "More than one registered repository has that PR number. Name the project so I can identify it. Nothing was authorized.";
+        }
 
         var found = candidates
             .OrderByDescending(x => x.Batch.Tasks.Any(t => t.Status is "Editing" or "Publishing" or "Testing"))
@@ -49,8 +76,7 @@ public static class ConversationDraftReviewStatus
 
         var project = found.Project;
         var batch = found.Batch;
-        var latest = batch.Tasks.LastOrDefault(t => t.Proposal?.PullRequestNumber is > 0);
-        var number = latest?.Proposal?.PullRequestNumber;
+        var number = RecordedNumber(batch, project);
         var url = number is > 0
             ? "https://github.com/" + project.Repository + "/pull/" + number
             : null;
@@ -59,7 +85,10 @@ public static class ConversationDraftReviewStatus
         var progress = completed + " of " + total + " coding tasks verified";
         var reviewed = batch.ReviewCommentIds.Count > 0;
         string detail;
-        if (batch.Tasks.Any(t => t.Status == "Blocked"))
+        if (batch.DeliverableStatus == "Missing evidence")
+            detail = "The requested deliverable checklist needs attention: " +
+                     (batch.DeliverableDetail ?? "Review the recorded evidence.") + " " + progress + ".";
+        else if (batch.Tasks.Any(t => t.Status == "Blocked"))
             detail = "Work is blocked and needs owner attention. Please inspect the Development status and the GitHub draft before another attempt.";
         else if (batch.Tasks.Any(t => t.Status == "Testing"))
             detail = "I have published the latest draft changes and am checking independent CI. " +
@@ -67,9 +96,8 @@ public static class ConversationDraftReviewStatus
         else if (batch.Tasks.Any(t => t.Status is "Editing" or "Publishing"))
             detail = "My authorized coding worker is updating the draft. " + progress + " so far.";
         else if (total > 0 && completed == total)
-            detail = batch.DeliverableStatus == "Missing evidence"
-                ? "CI passed but the requested deliverable checklist needs attention: " +
-                  (batch.DeliverableDetail ?? "Review the recorded evidence.") + " " + progress + "."
+            detail = batch.DeliverableStatus == "Metadata pending"
+                ? "CI passed for " + progress + ", but the PR description update is still pending."
                 : batch.DeliverableStatus == "Evidence checked"
                 ? "The draft is ready for owner review: the development worker checked its requested artifacts and CI for " +
                   progress + ". This still needs your functional review before merging."

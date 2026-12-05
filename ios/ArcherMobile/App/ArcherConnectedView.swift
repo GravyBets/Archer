@@ -53,14 +53,15 @@ struct ArcherConnectedView: View {
                             .background(.white.opacity(0.05),in:RoundedRectangle(cornerRadius:10))
                     }
                     TextField("Tell Archer what to do…",text:$message,axis:.vertical).lineLimit(2...5)
-                        .textFieldStyle(.roundedBorder).disabled(working || queuedRequest != nil || dictation.isListening)
+                        .textFieldStyle(.roundedBorder).disabled(working || queuedRequest != nil || dictation.isListening || dictation.isStarting)
                     HStack {
                         Button("Send") { Task { await send() } }
                             .buttonStyle(.borderedProminent)
-                            .disabled(working || queuedRequest != nil || dictation.isListening ||
+                            .disabled(working || queuedRequest != nil || dictation.isListening || dictation.isStarting ||
                                       message.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || message.count > 3000)
-                        Button(dictation.isListening ? "Stop dictation" : "Dictate") {
-                            if dictation.isListening {
+                        Button(dictation.isListening ? "Stop dictation" :
+                               (dictation.isStarting ? "Cancel dictation" : "Dictate")) {
+                            if dictation.isListening || dictation.isStarting {
                                 dictation.stop()
                             } else {
                                 speech.stopSpeaking(at: .immediate)
@@ -124,8 +125,15 @@ struct ArcherConnectedView: View {
                                     .font(.caption)
                                     .tint(.cyan)
                             }
+                            if let detail = item.deliverableDetail, !detail.isEmpty {
+                                Text(detail).font(.caption).foregroundStyle(.secondary)
+                                    .accessibilityIdentifier("ownerDeliverableEvidence")
+                            }
                             if let link = item.recordedReviewURL {
                                 Link("Review recorded draft on GitHub", destination: link)
+                                    .font(.subheadline.weight(.semibold))
+                            } else if let link = item.recordedInspectionURL {
+                                Link("Inspect blocked draft on GitHub", destination: link)
                                     .font(.subheadline.weight(.semibold))
                             }
                         }.padding(.vertical,6)
@@ -162,7 +170,12 @@ struct ArcherConnectedView: View {
             }
         }
         .onChange(of: scenePhase) { _, next in
-            if next != .active { dictation.stop() }
+            // System permission sheets may make the scene temporarily
+            // inactive; avoid canceling the initial owner permission prompt.
+            // Actual audio and any suspended start are canceled on background.
+            if next == .background || (next == .inactive && dictation.isListening) {
+                dictation.stop()
+            }
             if next == .active && auth.signedIn && device.prepared &&
                ArcherPrivateClient.configuredHost != nil {
                 Task { await reload() }
@@ -180,7 +193,7 @@ struct ArcherConnectedView: View {
     }
 
     private func send(recover: Bool = false) async {
-        guard !working, !dictation.isListening else { return }
+        guard !working, !dictation.isListening, !dictation.isStarting else { return }
         let text = message.trimmingCharacters(in:.whitespacesAndNewlines)
         if !recover {
             guard !text.isEmpty, text.count <= 3000 else { return }

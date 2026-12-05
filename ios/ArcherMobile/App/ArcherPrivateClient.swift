@@ -13,10 +13,23 @@ struct ArcherOverview: Decodable {
         let verifiedTasks: Int?
         let totalTasks: Int?
         let reviewUrl: String?
+        let inspectionUrl: String?
+        let deliverableStatus: String?
+        let deliverableDetail: String?
 
         var recordedReviewURL: URL? {
-            guard status == "ready for review", let reviewUrl,
-                  let url = URL(string: reviewUrl),
+            guard status == "ready for review" else { return nil }
+            return Self.validatedGitHubPR(reviewUrl)
+        }
+
+        var recordedInspectionURL: URL? {
+            guard status == "needs attention" else { return nil }
+            return Self.validatedGitHubPR(inspectionUrl)
+        }
+
+        private static func validatedGitHubPR(_ candidate: String?) -> URL? {
+            guard let candidate,
+                  let url = URL(string: candidate),
                   let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
                   parts.scheme == "https", parts.host == "github.com",
                   parts.user == nil, parts.password == nil,

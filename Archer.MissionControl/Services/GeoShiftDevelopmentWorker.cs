@@ -441,8 +441,11 @@ public sealed class ProjectDevelopmentWorker(
             {
                 var p = s.Projects.Single(x => x.Id == project.Id);
                 var o = p.Objectives.Single(x => x.Id == objective.Id);
+                var currentBatch = s.DevelopmentBatches.Single(x => x.Id == batch.Id);
                 return CanArm(p) && ContinuousObjectivePolicy.Authorized(o, DateTimeOffset.UtcNow) &&
-                    o.PlanningState == "Planning" && o.PlanningCyclesUsed == objective.PlanningCyclesUsed;
+                    o.PlanningState == "Planning" && o.PlanningCyclesUsed == objective.PlanningCyclesUsed &&
+                    currentBatch.WorkspaceHeadSha == batch.WorkspaceHeadSha &&
+                    ContinuousObjectivePolicy.EvidenceAllowsReassessment(currentBatch);
             }, ct);
             if (!stillAuthorized) throw new InvalidOperationException("Authorization changed before reassessment.");
             var plan = await ai.PlanDevelopmentAsync(project, objective.Description, eligible.Select(f => f.Path).ToArray(),

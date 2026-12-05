@@ -132,9 +132,19 @@ ensure("URLSession" not in DICTATION and "UserDefaults" not in DICTATION and
 ensure("ownerDictateButton" in CONNECTED and "ownerDictationStatus" in CONNECTED and
        "dictationPrefix + recognized" in CONNECTED,
        "dictation fills editable chat text from a dedicated user button")
-ensure("if next != .active { dictation.stop() }" in CONNECTED and
+ensure("if next == .background || (next == .inactive && dictation.isListening)" in CONNECTED and
        ".onDisappear" in CONNECTED and "dictation.stop()" in CONNECTED,
-       "dictation stops on app background and navigating away")
+       "dictation stops on background and navigation without cancelling normal permission sheets")
+ensure("isStarting" in DICTATION and "currentStartAttempt = nil" in DICTATION and
+       DICTATION.count("currentStartAttempt == attempt") >= 3 and
+       "UIApplication.shared.applicationState == .active" in DICTATION,
+       "background and canceled permission requests cannot start a late microphone session")
+ensure("for _ in 0..<20" in DICTATION and DICTATION.count("await awaitForeground(attempt)") == 2 and
+       "UIApplication.shared.applicationState != .background" in DICTATION and
+       "!Task.isCancelled" in DICTATION and "Tap Dictate again when the app is active" in DICTATION,
+       "permission-sheet foreground recovery is bounded, cancellable and never leaves a stale requesting state")
+ensure("Cancel dictation" in CONNECTED and "!dictation.isStarting" in CONNECTED,
+       "owner may cancel permission prompts and cannot auto-send during startup")
 ensure("!dictation.isListening" in CONNECTED and
        "queuedRequest != nil || dictation.isListening" in CONNECTED,
        "send requires a distinct tap after dictation ends")
@@ -148,6 +158,10 @@ ensure("recordedReviewURL" in CLIENT and 'parts.host == "github.com"' in CLIENT 
        '"https"' in CLIENT, "review-only GitHub links require exact HTTPS origin")
 ensure("ProgressView(value: Double(done), total: Double(total))" in CONNECTED and
        "item.recordedReviewURL" in CONNECTED, "iPhone work tab displays actual verified progress and review link")
+ensure("let deliverableDetail: String?" in CLIENT and "let inspectionUrl: String?" in CLIENT and
+       'guard status == "needs attention"' in CLIENT and "validatedGitHubPR(inspectionUrl)" in CLIENT and
+       "item.recordedInspectionURL" in CONNECTED and "ownerDeliverableEvidence" in CONNECTED,
+       "blocked owner work has bounded evidence and inspection-only link, without approval or merge")
 ensure('DisclosureGroup("Recorded work · last 12 hours")' in CONNECTED,
        "iPhone can show recorded local overnight work with no push")
 ensure(".onChange(of: scenePhase)" in CONNECTED and "await reload()" in CONNECTED and
