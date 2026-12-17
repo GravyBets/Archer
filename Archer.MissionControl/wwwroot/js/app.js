@@ -379,8 +379,10 @@ function renderDetail(m) {
   } else {
     html += `<div class="section-label">MISSION PLAN <span>${complete}/${m.tasks.length} COMPLETE</span></div>`;
     if (m.summary) html += `<p class="mission-summary">${escapeHtml(m.summary)}</p>`;
-    html += '<div class="task-list">' + m.tasks.map((t, idx) => `<div class="task"><div class="task-number ${t.status === 'Completed' ? 'complete' : ''}">${t.status === 'Completed' ? '✓' : idx + 1}</div><div class="task-content"><div class="task-line"><strong>${escapeHtml(t.title)}</strong><span class="task-tag">${escapeHtml(t.status)}</span></div><p>${escapeHtml(t.description)}</p>${t.lastError ? `<div class="task-error">${escapeHtml(t.lastError)} ${t.status === 'Failed' ? `<button class="text-button" data-action="retry" data-task="${escapeHtml(t.id)}">Retry</button>` : ''}</div>` : ''}</div></div>`).join('') + '</div>';
-    if (m.autoRunEnabled) {
+    html += '<div class="task-list">' + m.tasks.map((t, idx) => `<div class="task"><div class="task-number ${t.status === 'Completed' ? 'complete' : ''}">${t.status === 'Completed' ? '✓' : idx + 1}</div><div class="task-content"><div class="task-line"><strong>${escapeHtml(t.title)}</strong><span class="task-tag">${escapeHtml(t.status)}</span></div><p>${escapeHtml(t.description)}</p>${t.lastError ? `<div class="task-error">${escapeHtml(t.lastError)} ${t.status === 'Failed' && !m.researchScheduleId ? `<button class="text-button" data-action="retry" data-task="${escapeHtml(t.id)}">Retry</button>` : ''}</div>` : ''}</div></div>`).join('') + '</div>';
+    if (m.researchScheduleId) {
+      html += '<div class="run-actions"><button class="button secondary" data-go-view="operations">Manage recurring schedule</button></div>';
+    } else if (m.autoRunEnabled) {
       html += `<div class="run-actions"><button class="button secondary" data-action="autorun" data-enabled="false">⏸ Pause automatic execution</button><span class="mission-summary">Automatic mode active · ${m.autoRunTasksRemaining ?? 0} task attempt(s) remaining. Current work may finish after pausing.</span></div>`;
     } else if (pending && m.status !== 'Running' && m.status !== 'Archived') {
       html += `<div class="run-actions"><button class="button primary" data-action="run" data-steps="1">▶ Run next step</button><button class="button secondary" data-action="run" data-steps="3">▶ Run up to 3 steps</button></div>`;
@@ -685,7 +687,7 @@ window.setInterval(() => {
   if (appState.busy) return;
   if (document.hidden) return;
   const running = Boolean(activeMissionProgress(appState.data.missions));
-  if (running) {
+  if (running || (appState.data.researchSchedules || []).some(s => s.enabled)) {
     refresh().catch(error => console.warn('Archer refresh failed:', error.message));
   } else if (developmentNeedsRefresh(appState.data)) {
     // Read-only status polling; no AI request, GitHub write, or approval.
