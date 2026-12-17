@@ -129,6 +129,38 @@ Check(RevenueFundingPolicy.Evaluate(selfFunded, now, 100, 0, false, false).Avail
 Check(RevenueFundingPolicy.Evaluate(selfFunded, now, 100, 0, false, true).AvailableUsd == 0, "unknown usage fails closed");
 Check(!RevenueFundingPolicy.AllowsUnmeteredExternalSpending, "unmetered provider paths disabled");
 
+// The business-wide ceiling is independent of the API budget and startup financing.
+var overallPlan = RevenueFundingPolicy.Confirm(new(fundingMonth, 1000m, 395m, 0m, 0m, true, 500m), now);
+var overallNear = RevenueFundingPolicy.Evaluate(overallPlan, now, 200m, 5m, false, false);
+Check(overallNear.EffectiveCapUsd == 105m && overallNear.AvailableUsd == 100m &&
+    overallNear.OverallCommittedUsd == 400m && overallNear.OverallRemainingUsd == 100m,
+    "overall exposure includes non-AI bills and counted AI without treating revenue as extra authorization");
+Check(BusinessOperationsPolicy.BudgetBand(overallNear) is null && BusinessOperationsPolicy.OverallBudgetBand(overallNear) == "near",
+    "overall 80% alert independent of AI-only warning");
+Check(BusinessOperationsPolicy.HasNewBudgetAlert(businessState, overallNear) &&
+    BusinessOperationsPolicy.RecordBudgetAlert(businessState, overallNear, now) &&
+    !BusinessOperationsPolicy.HasNewBudgetAlert(businessState, overallNear) &&
+    !BusinessOperationsPolicy.RecordBudgetAlert(businessState, overallNear, now), "overall warning saved exactly once");
+var overallReached = RevenueFundingPolicy.Evaluate(overallPlan, now, 250m, 105m, false, false);
+Check(overallReached.AvailableUsd == 0m && overallReached.OverallRemainingUsd == 0m &&
+    overallReached.Status == "Overall cost ceiling exhausted", "higher AI ceiling cannot override overall cost ceiling");
+Check(BusinessOperationsPolicy.RecordBudgetAlert(businessState, overallReached, now) &&
+    businessState.Notifications.Count(n => n.SourceKey.StartsWith("budget:" + fundingMonth + ":overall:")) == 2,
+    "overall exhausted alert is distinct from the 80% warning");
+var fullStartup = RevenueFundingPolicy.Confirm(new(fundingMonth, 0m, 30m, 500m, 250m, true, 500m), now);
+Check(RevenueFundingPolicy.Evaluate(fullStartup, now, 100m, 0m, false, false).AvailableUsd == 100m,
+    "explicit overall ceiling permits owner-funded startup up to 500; AI-only ceiling remains smaller");
+Reject(() => RevenueFundingPolicy.Confirm(new(fundingMonth, 0m, 0m, 501m, 0m, true, 1000m), now), "startup financing maximum retained");
+Reject(() => RevenueFundingPolicy.Confirm(new(fundingMonth, 0m, 0m, 500m, 0m, true, 499m), now), "startup cannot exceed overall ceiling");
+Reject(() => RevenueFundingPolicy.Confirm(new(fundingMonth, 0m, 0m, 0m, 0m, true, -1m), now), "negative overall ceiling rejected");
+var alreadyOver = RevenueFundingPolicy.Confirm(new(fundingMonth, 1000m, 600m, 0m, 0m, true, 500m), now);
+Check(RevenueFundingPolicy.Evaluate(alreadyOver, now, 100m, 0m, false, false).AvailableUsd == 0m, "already committed costs above limit block paid work");
+Check(RevenueFundingPolicy.Evaluate(overallPlan, now.AddMonths(1), 250m, 0m, false, false).AvailableUsd == 0m, "overall funding expires at UTC rollover");
+var persistedOverall = JsonSerializer.Deserialize<FundingPlan>(JsonSerializer.Serialize(overallPlan))!;
+Check(persistedOverall.OverallCostCeilingUsd == 500m, "overall ceiling persisted with plan");
+var oldFunding = JsonSerializer.Deserialize<FundingPlan>("{\"Month\":\"2026-12\",\"CollectedRevenueUsd\":0,\"OtherObligationsUsd\":0,\"StartupAllowanceUsd\":10,\"RetainedReserveUsd\":0}")!;
+Check(oldFunding.OverallCostCeilingUsd is null, "existing funding files deserialize without additional ceiling");
+
 var mediaSchedule = MediaProductionPolicy.Prepare(businessState, new(account.Id, 24, 4));
 Check(mediaSchedule.SocialAccountId == account.Id && !mediaSchedule.Enabled && businessState.Missions.Count == 0, "media preparation is inactive");
 Reject(() => MediaProductionPolicy.Prepare(businessState, new(account.Id, 24, 4)), "duplicate account schedule blocked");
@@ -184,6 +216,26 @@ try
     await afterRestart.ConfirmFundingAsync(new(currentMonth, 0, 0, 0.02m, 0, true), CancellationToken.None);
     Check((await afterRestart.FundingStatusAsync(CancellationToken.None)).AvailableUsd == 0.01m, "explicit owner extension increases remaining allowance only");
     Check(await afterRestart.CanDispatchPaidWorkAsync(CancellationToken.None), "explicit extension makes dispatch eligible, still subject to real reservation");
+    await afterRestart.ConfirmFundingAsync(new(currentMonth, 1000m, 499.98m, 0m, 0m, true, 500m), CancellationToken.None);
+    var bounded = new ApiUsageLedger(env);
+    var combined = await bounded.FundingStatusAsync(CancellationToken.None);
+    Check(combined.OverallCostCeilingUsd == 500m && combined.OverallRemainingUsd == 0.01m && combined.AvailableUsd == 0.01m,
+        "persisted ceiling includes old ambiguous and in-flight charges");
+    async Task<bool> ReserveCombined()
+    {
+        try { await bounded.ReserveAsync("gpt-5-mini", "synthetic overall", "{}", CancellationToken.None); return true; }
+        catch (InvalidOperationException) { return false; }
+    }
+    var combinedReservations = await Task.WhenAll(ReserveCombined(), ReserveCombined(), ReserveCombined());
+    Check(combinedReservations.Count(x => x) == 2 && !await bounded.CanDispatchPaidWorkAsync(CancellationToken.None),
+        "atomic reservation cannot exceed combined cost headroom");
+    try
+    {
+        await bounded.ConfirmFundingAsync(new(currentMonth, 1000m, 0m, 0m, 0m, true), CancellationToken.None);
+        throw new Exception("missing overall field should not remove saved ceiling");
+    }
+    catch (ArgumentException) { }
+    Check((await bounded.FundingStatusAsync(CancellationToken.None)).OverallRemainingUsd == 0m, "invalid confirmation leaves committed ceiling intact");
 }
 finally
 {

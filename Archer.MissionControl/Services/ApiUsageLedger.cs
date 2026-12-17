@@ -132,6 +132,11 @@ public sealed class ApiUsageLedger(IWebHostEnvironment environment)
         {
             var state = await LoadAsync(ct);
             var now = DateTimeOffset.UtcNow;
+            // Once the owner has chosen an overall ceiling, a later funding
+            // confirmation must explicitly name one. A missing old-client field
+            // cannot silently remove the additional guard.
+            if (state.FundingPlan?.OverallCostCeilingUsd is not null && request.OverallCostCeilingUsd is null)
+                throw new ArgumentException("Enter an explicit overall cost ceiling when renewing or changing your funding plan.");
             state.FundingPlan = RevenueFundingPolicy.Confirm(request, now);
             await SaveAsync(state, ct);
             return Funding(state, now);

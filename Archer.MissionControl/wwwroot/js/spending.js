@@ -21,7 +21,10 @@
       : 'Known usage: ' + money(known) + '. In-flight and uncertain costs count toward your budget.';
     const f = data.funding;
     if (f) {
-      el('fundingStatus').textContent = f.status + ' · funded ceiling ' + money(f.effectiveCapUsd) + ' · remaining ' + money(f.availableUsd);
+      el('fundingStatus').textContent = f.status + ' · effective AI ceiling ' + money(f.effectiveCapUsd) + ' · AI remaining ' + money(f.availableUsd);
+      el('overallCostStatus').textContent = f.overallCostCeilingUsd == null
+        ? 'No current confirmed overall cost ceiling. Enter a ceiling and report non-AI commitments to track combined exposure.'
+        : 'Overall: '+money(f.overallCommittedUsd)+' committed of '+money(f.overallCostCeilingUsd)+' · '+money(f.overallRemainingUsd)+' remaining. Based on your reported non-AI costs and counted/reserved AI estimates.';
       el('spendPauseIndicator').textContent = f.availableUsd > 0 ? 'FUNDED' : 'BLOCKED';
       el('spendPauseIndicator').classList.toggle('spend-paused', f.availableUsd <= 0);
       if (fundingMonth !== f.month) {
@@ -31,6 +34,7 @@
         el('fundingCosts').value = f.plan?.otherObligationsUsd ?? 0;
         el('fundingStartup').value = f.plan?.startupAllowanceUsd ?? 0;
         el('fundingReserve').value = f.plan?.retainedReserveUsd ?? 0;
+        el('fundingOverallCeiling').value = f.plan?.overallCostCeilingUsd ?? '';
         el('fundingConfirm').checked = false;
       }
     }
@@ -82,7 +86,9 @@
         collectedRevenueUsd: el('fundingRevenue').valueAsNumber,
         otherObligationsUsd: el('fundingCosts').valueAsNumber,
         startupAllowanceUsd: el('fundingStartup').valueAsNumber,
-        retainedReserveUsd: el('fundingReserve').valueAsNumber, confirm: true };
+        retainedReserveUsd: el('fundingReserve').valueAsNumber,
+        overallCostCeilingUsd: el('fundingOverallCeiling').value === '' ? null : el('fundingOverallCeiling').valueAsNumber,
+        confirm: true };
       await api('/api/spending/funding', { method: 'POST', body: JSON.stringify(body) });
       el('fundingConfirm').checked = false;
       notice('Funding confirmed for this UTC month only.');

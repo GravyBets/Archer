@@ -149,7 +149,7 @@
                 <div><span>UNCERTAIN / IN-FLIGHT</span><strong id="spendUncertain">$0.0000</strong></div>
               </div>
               <form id="spendSettingsForm" class="spend-guard-form">
-                <label>Monthly budget (USD)
+                <label>AI-only monthly budget (USD)
                   <input id="spendMonthly" type="number" min="1" max="250" step=".5" value="10" required />
                 </label>
                 <label>Maximum reservation per request (USD)
@@ -161,16 +161,18 @@
               <div class="workspace-body">
                 <h3>Funding authorization</h3>
                 <p id="fundingStatus" role="status">Checking funding…</p>
+                <p id="overallCostStatus" role="status">Checking overall cost ceiling…</p>
                 <form id="fundingForm" class="workspace-form">
                   <label>UTC month<input id="fundingMonth" type="month" readonly required /></label>
                   <label>Collected revenue (USD)<input id="fundingRevenue" type="number" min="0" max="1000000" step=".01" required value="0" /></label>
-                  <label>Other costs &amp; obligations (USD)<input id="fundingCosts" type="number" min="0" max="1000000" step=".01" required value="0" /></label>
-                  <label>One-month startup investment (USD)<input id="fundingStartup" type="number" min="0" max="250" step=".01" required value="0" /></label>
+                  <label>Non-AI costs already paid or committed (USD)<input id="fundingCosts" type="number" min="0" max="1000000" step=".01" required value="0" /></label>
+                  <label>One-month startup investment (USD)<input id="fundingStartup" type="number" min="0" max="500" step=".01" required value="0" /></label>
+                  <label>Overall monthly cost ceiling (USD)<input id="fundingOverallCeiling" type="number" min="0" max="1000000" step=".01" placeholder="Enter owner-approved ceiling" /></label>
                   <label>Cash to retain (USD)<input id="fundingReserve" type="number" min="0" max="1000000" step=".01" required value="0" /></label>
-                  <label class="voice-toggle"><input id="fundingConfirm" type="checkbox" required /> I confirm actual collected revenue and all other obligations, and approve this startup investment for this month only.</label>
+                  <label class="voice-toggle"><input id="fundingConfirm" type="checkbox" required /> I confirm the revenue, non-AI costs and obligations, startup investment and any overall cost ceiling for this UTC month only.</label>
                   <button class="button primary" type="submit" id="fundingSave">Confirm funding</button>
                 </form>
-                <p class="workspace-help">Optional tighter funding control. Without a funding plan, the existing monthly limit applies. A confirmed plan expires at month-end and must be reconfirmed. Startup investment is not profit. Include hosting, taxes, refunds, other providers and bills; exclude the AI usage already counted here. No automatic renewal of a funding plan. Existing paid Realtime and Twilio are held until metered.</p>
+                <p class="workspace-help">Optional tighter funding control. An overall ceiling limits the sum of your reported non-AI costs and AI usage/reservations, independently of the AI-only limit. Include hosting, domains, taxes, refunds, other providers and committed bills once each; exclude AI usage already counted here. Update these figures when obligations change; external bills are not automatically tracked or blocked. With an explicit overall ceiling you may approve up to $500 of startup funding; without it, up to $250. Neither amount is a spending target or profit. Funding expires at UTC month-end. Once an overall ceiling is set, future confirmations must include one. Without a funding plan, the existing AI-only limit applies. Paid Realtime and Twilio are held until metered.</p>
               </div>
               <p class="spend-guard-note">Guardrails apply to Archer chat, planning, research and automated tasks. They count estimated costs and reserve capacity before requests. Not an OpenAI billing cap; rate changes and third-party clients aren't controlled. Stopping an active call isn't guaranteed.</p>
             </div>
