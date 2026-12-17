@@ -72,7 +72,35 @@
       node.dataset.key = key;
     }
   }
-  function render(next) { data = next || {}; renderCash(); renderDevelopment(); renderSocial(); }
+  function renderSchedules() {
+    const schedules = data.researchSchedules || [], select = el('scheduleArmId'), old = select.value;
+    const running = id => (data.missions || []).some(m => m.researchScheduleId === id && (m.status === 'Running' || m.autoRunEnabled));
+    const options = schedules.filter(s => !s.enabled && !running(s.id)).map(s => '<option value="'+esc(s.id)+'">'+esc(s.name)+'</option>').join('');
+    if (select.dataset.options !== options) {
+      select.innerHTML = options || '<option value="">No eligible schedules</option>'; select.dataset.options = options;
+      if ([...select.options].some(o => o.value === old)) select.value = old;
+    }
+    el('scheduleArmButton').disabled = !select.value;
+    const date = value => value ? new Date(value).toLocaleString() : '—';
+    el('scheduleRows').innerHTML = schedules.map(s =>
+      '<tr><td><strong>'+esc(s.name)+'</strong><br>'+esc(s.objective)+'<br>Every '+esc(s.intervalHours)+'h · priority '+esc(s.priority)+'</td><td>'+esc(s.status)+'</td><td>'+esc(date(s.nextDueUtc))+'</td><td>'+esc(s.runsRemaining)+'</td><td>'+esc(date(s.authorizedUntilUtc))+'</td><td>'+
+      (s.enabled ? '<button class="button secondary" type="button" data-schedule-pause="'+esc(s.id)+'">Pause</button>' : (!running(s.id) ? '<button class="button secondary" type="button" data-schedule-delete="'+esc(s.id)+'">Remove</button>' : 'Current request finishing'))+
+      (s.lastMissionId ? ' <button type="button" class="button secondary" data-open-mission="'+esc(s.lastMissionId)+'">Latest report</button>' : '')+'</td></tr>'
+    ).join('') || blankRow(6,'No recurring research schedules prepared.');
+  }
+  function render(next) { data = next || {}; renderCash(); renderDevelopment(); renderSocial(); renderSchedules(); }
+  el('researchScheduleForm').addEventListener('submit',async e => {
+    e.preventDefault();
+    if (await write('/api/research-schedules',{name:el('scheduleName').value,objective:el('scheduleObjective').value,intervalHours:Number(el('scheduleInterval').value),priority:el('schedulePriority').valueAsNumber})) el('researchScheduleForm').reset();
+  });
+  el('researchArmForm').addEventListener('submit',async e => {
+    e.preventDefault();
+    const id=el('scheduleArmId').value, schedule=(data.researchSchedules || []).find(s=>s.id===id);
+    if (!schedule || schedule.enabled) return;
+    const runs=el('scheduleRuns').valueAsNumber, days=el('scheduleDays').valueAsNumber, resumeAfterRestart=el('scheduleRestart').checked;
+    if (!confirm('Authorize '+schedule.name+' for up to '+runs+' paid research attempts over '+days+' days? '+(resumeAfterRestart?'Safe restart continuation enabled. ':'Stops on restart. ')+'Existing AI budget checks apply; no posting or purchases.')) return;
+    await write('/api/research-schedules/'+encodeURIComponent(id)+'/arm',{confirm:true,runs,authorizationDays:days,resumeAfterRestart});
+  });
   async function write(path, body, method='POST') {
     if (pending) return false;
     pending = true;
@@ -113,6 +141,9 @@
     if (await write('/api/business/social/accounts',{id:el('socialEditId').value || null,brand:el('socialBrand').value,platform:el('socialPlatform').value,handle:el('socialHandle').value,niche:el('socialNiche').value,monthlyBudgetUsd:el('socialAccountBudget').valueAsNumber})) clearSocial();
   });
   document.addEventListener('click',async e => {
+    const pause=e.target.closest('[data-schedule-pause]'), remove=e.target.closest('[data-schedule-delete]');
+    if (pause) await write('/api/research-schedules/'+encodeURIComponent(pause.dataset.schedulePause)+'/pause',{});
+    if (remove && confirm('Remove schedule? Existing reports remain saved.')) await write('/api/research-schedules/'+encodeURIComponent(remove.dataset.scheduleDelete),null,'DELETE');
     const cashButton = e.target.closest('[data-cash-delete]'), edit = e.target.closest('[data-social-edit]'), del = e.target.closest('[data-social-delete]');
     if (cashButton && confirm('Remove this local cash record?')) await write('/api/business/cash/'+encodeURIComponent(cashButton.dataset.cashDelete),null,'DELETE');
     if (del && confirm('Remove this account plan? No platform account will be affected.')) {
