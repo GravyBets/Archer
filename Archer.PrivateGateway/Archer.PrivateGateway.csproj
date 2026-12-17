@@ -2,6 +2,8 @@
   <PropertyGroup><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.14" />
+    <!-- Explicit patched transitive dependency: GHSA-jhxf-6qff-p2jg. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <Compile Include="../Archer.RemoteGateway/Auth0OwnerSignInSettings.cs" Link="Auth0OwnerSignInSettings.cs" />
     <Compile Include="../Archer.RemoteGateway/Auth0OwnerClaimPolicy.cs" Link="Auth0OwnerClaimPolicy.cs" />
   </ItemGroup>

@@ -42,7 +42,7 @@ page = Inventory()
 page.feed(HTML)
 assert len(page.ids) == len(set(page.ids)), "Duplicate HTML element IDs detected"
 
-expected_views = {"archer", "missions", "developer", "operations", "inbox", "attention", "activity"}
+expected_views = {"archer", "dashboard", "missions", "developer", "social", "settings", "operations", "inbox", "attention", "activity"}
 assert expected_views == set(page.views), f"Unexpected navigation: {page.views}"
 for view in expected_views:
     assert f"{view}View" in page.ids, f"Missing {view} view"
@@ -111,7 +111,7 @@ dynamic_ids = {"starterMission"}
 missing = referred_ids.difference(page.ids).difference(dynamic_ids)
 assert not missing, f"JavaScript references missing DOM IDs: {missing}"
 
-assert [src.split("?")[0] for src in page.scripts[-15:]] == ["/js/mission-voice.js", "/js/app.js", "/js/archer-home.js", "/js/desktop-voice.js", "/js/realtime-voice.js", "/js/orb-field.js", "/js/developer.js", "/js/operator-context.js", "/js/spending.js", "/js/coding.js", "/js/development-batches.js", "/js/communications.js", "/js/inbox.js", "/js/mobile-drafts.js", "/js/mobile-sessions.js"]
+assert [src.split("?")[0] for src in page.scripts[-16:]] == ["/js/mission-voice.js", "/js/app.js", "/js/archer-home.js", "/js/desktop-voice.js", "/js/realtime-voice.js", "/js/orb-field.js", "/js/developer.js", "/js/operator-context.js", "/js/spending.js", "/js/coding.js", "/js/development-batches.js", "/js/communications.js", "/js/inbox.js", "/js/mobile-drafts.js", "/js/mobile-sessions.js", "/js/business-workspace.js"]
 assert "/js/desktop-voice.js?v=20261120-native1" in page.scripts
 assert 'desktop-voice-status.json' in (ROOT.parent / "Services" / "ArcherDesktopVoiceStatus.cs").read_text(encoding="utf-8")
 assert "Archer-Voice.ps1" in (ROOT.parents[1] / "tools" / "Start-Archer.ps1").read_text(encoding="utf-8")
@@ -269,8 +269,26 @@ assert 'Refresh-QuietSeconds' in NATIVE_VOICE
 assert 'Get-Event -SourceIdentifier' in NATIVE_VOICE
 assert 'class="archer-home-primary"' in HTML
 assert 'class="archer-presence-column"' in HTML
-assert HTML.index('id="homeDevelopmentPulse"') < HTML.index('id="chatMessages"'), "Coding pulse belongs directly above conversation history"
-assert 'renderDevelopmentPulse(appState.data)' in JS, "Home must render persisted coding progress"
+def pane(name):
+    return HTML.split(f'id="{name}View"', 1)[1].split('<section id=', 1)[0]
+
+assert 'id="chatMessages"' in pane("archer")
+assert 'id="homeDevelopmentPulse"' in pane("developer")
+assert 'id="homeMissionPulse"' in pane("missions")
+assert 'id="businessCashForm"' in pane("dashboard")
+assert 'id="developmentRulesForm"' in pane("developer")
+assert 'id="socialAccountForm"' in pane("social")
+assert 'id="voiceHandsFreeToggle"' in pane("settings")
+for moved in ("homeDevelopmentPulse", "homeMissionPulse", "presenceActiveMissions", "voiceHandsFreeToggle"):
+    assert f'id="{moved}"' not in pane("archer"), f"{moved} should not clutter conversation"
+BUSINESS_JS = (ROOT / "js" / "business-workspace.js").read_text(encoding="utf-8")
+business_ids = set(re.findall(r"(?:el|put)\('([A-Za-z][A-Za-z0-9-]+)'", BUSINESS_JS))
+assert business_ids.issubset(page.ids), f"Missing workspace IDs: {business_ids.difference(page.ids)}"
+for path in ("/api/business/cash", "/api/business/development", "/api/business/social/accounts", "/api/business/social/budget"):
+    assert path in BUSINESS_JS and path in SERVER
+assert "window.open(safe," in BUSINESS_JS and "noopener,noreferrer" in BUSINESS_JS
+assert "addReferenceButtons" in JS and "tryPresentationCommand(message)" in JS
+assert 'renderDevelopmentPulse(appState.data)' in JS, "Development pane must render persisted coding progress"
 assert "renderMissionProgress(missions)" in JS, "Active research missions have actual progress"
 assert "paintWorkProgress(" in JS, "Progress comes from task counts"
 assert "trustedReviewUrl(" in JS and "github\\.com" in JS, "Review links are limited to trusted PR locations"

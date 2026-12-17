@@ -13,10 +13,11 @@ const store = new Map();
 function elt(id) {
   if (!elements.has(id)) {
     const handlers = new Map();
+    const classes = new Set();
     const obj = {
       id, value:'', checked:false, disabled:false, textContent:'', title:'',
       dataset:{}, options:[], style:{},
-      classList:{add(){},remove(){},toggle(){}},
+      classList:{add(...names){names.forEach(n=>classes.add(n));},remove(...names){names.forEach(n=>classes.delete(n));},contains(name){return classes.has(name);},toggle(name,force){const next=force===undefined?!classes.has(name):Boolean(force);if(next)classes.add(name);else classes.delete(name);return next;}},
       addEventListener(type,handler) { handlers.set(type,handler); },
       dispatch(type,event={}) {handlers.get(type)?.({target:obj,...event}); },
       closest(){return null;}, setAttribute(){}, focus(){}, replaceChildren(){obj.options=[];},

@@ -44,3 +44,27 @@ assert inspect("--prepared", ["*:5094"]) == 1
 assert "Cannot inspect Archer network listeners" in source
 assert '[[ -L "$path" || ! -f "$path" ]]' in source
 print("PASS: Linux preflight syntax, fail-closed listener fixtures and private service checks")
+
+
+# The first-install path intentionally does not start the service or load secrets.
+stage = root / "deploy/linux/stage-core.sh"
+cold = root / "deploy/linux/core-readiness.sh"
+for path in (stage, cold):
+    subprocess.run(["bash", "-n", str(path)], check=True)
+    text = path.read_text()
+    assert "set -euo pipefail" in text
+    assert "Microsoft.NETCore.App Microsoft.AspNetCore.App" in text
+    assert "10.0.16" in text
+    for forbidden in ("systemctl start", "systemctl enable", "ufw allow", "tailscale funnel", "curl -X POST", "eval "):
+        assert forbidden not in text, forbidden
+stage_text = stage.read_text()
+assert "SOURCE_COMMIT" in stage_text and "Release commit mismatch" in stage_text
+assert "refusing to overwrite" in stage_text and "useradd --system" in stage_text
+assert "-m 0700 /var/lib/archer/core" in stage_text and "-m 0600" in stage_text
+assert "Service has NOT been started or enabled" in stage_text
+cold_text = cold.read_text()
+assert 'cmp -s "$envfile" "$template"' in cold_text
+assert "127.0.0.1:5087" in cold_text and "*:5087|*:5094)" in cold_text
+assert "DropInPaths" in cold_text and "AI must remain unconfigured" in cold_text
+assert "systemctl daemon-reload" not in cold_text and "useradd --system" not in cold_text
+print("PASS: first-install and cold readiness scripts syntax and static contracts")

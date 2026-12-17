@@ -1,0 +1,26 @@
+/* Business workspace: keep the existing dark Archer visual language. */
+.workspace-panel{margin:0 0 22px}
+.workspace-body{padding:20px 24px}
+.workspace-tools{display:flex;justify-content:flex-end;margin:0 0 16px}
+.workspace-tools label,.workspace-form label,.workspace-display-label{display:flex;flex-direction:column;gap:6px;color:var(--muted);font-size:12px;min-width:0}
+.workspace-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:13px;align-items:end;margin-bottom:18px}
+.workspace-form input,.workspace-form select,.workspace-tools input,.workspace-display-label select{width:100%;min-width:0;color:var(--text);background:#0d1927;border:1px solid #33475d;border-radius:8px;padding:10px;font:inherit}
+.workspace-form .workspace-wide{grid-column:1/-1}
+.workspace-form button{justify-self:start}
+.workspace-table{overflow-x:auto}
+.workspace-table table{border-collapse:collapse;width:100%;font-size:12px}
+.workspace-table th{text-align:left;color:var(--muted);font-size:10px;letter-spacing:.6px;text-transform:uppercase}
+.workspace-table th,.workspace-table td{padding:12px 10px;border-bottom:1px solid var(--border);vertical-align:top;overflow-wrap:anywhere}
+.workspace-table td:last-child{white-space:normal}
+.workspace-table td button{margin-bottom:4px;padding:7px 10px}
+.workspace-help{color:var(--muted);font-size:12px;line-height:1.6;margin:12px 0 0}
+.workspace-display-label{max-width:400px;margin-top:14px}
+.workspace-reference-buttons{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.workspace-reference-buttons button{white-space:normal;text-align:left;padding:7px 10px}
+#developerView #homeDevelopmentPulse,#missionsView #homeMissionPulse{margin:0 0 20px}
+#dashboardView .presence-summary{max-width:none;margin:0 0 24px}
+#settingsView .voice-preferences{padding:18px 24px}
+#settingsView .archer-extra-tools{max-width:none;margin:0}
+#archerView .archer-conversation .chat-messages{min-height:220px;max-height:min(46vh,520px)}
+@media(min-width:651px){.sidebar .nav{overflow-y:auto;min-height:0}.sidebar .nav-link{flex-shrink:0}}
+@media(max-width:650px){.workspace-body{padding:14px}.workspace-form{grid-template-columns:1fr}.workspace-tools{justify-content:flex-start}#archerView .archer-conversation .chat-messages{min-height:180px}}

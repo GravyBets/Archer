@@ -53,8 +53,10 @@ public sealed class JsonFileStore
         if (state.Presence is { } presence && presence.ExpiresAtUtc <= DateTimeOffset.UtcNow)
             state.Presence = null;
 
+        ResearchSchedulePolicy.Recover(state, DateTimeOffset.UtcNow);
         foreach (var mission in state.Missions)
         {
+            if (mission.ResearchScheduleId is not null) continue; // recovered by the schedule policy
             // Never resume paid API requests automatically after an app restart.
             mission.AutoRunEnabled = false;
             mission.AutoRunTasksRemaining = 0;

@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#090f18" />
   <title>ARCHER — Personal AI Operator</title>
   <link rel="stylesheet" href="/css/app.css" />
+  <link rel="stylesheet" href="/css/business-workspace.css" />
 </head>
 <body>
   <div class="app-shell">
@@ -13,9 +14,12 @@
       <div class="brand"><div class="brand-mark">A<span>.</span></div><div><strong>ARCHER</strong><small>PERSONAL AI OPERATOR</small></div></div>
       <div class="side-label">WORKSPACE</div>
       <nav class="nav" aria-label="Main navigation">
-        <button class="nav-link active" data-view="archer"><span class="nav-icon">◉</span> Archer</button>
+        <button class="nav-link active" data-view="archer"><span class="nav-icon">◉</span> Conversation</button>
+        <button class="nav-link" data-view="dashboard"><span class="nav-icon">▤</span> Business Dashboard</button>
         <button class="nav-link" data-view="missions"><span class="nav-icon">▦</span> Mission Control</button>
-        <button class="nav-link" data-view="developer"><span class="nav-icon">⌘</span> Developer</button>
+        <button class="nav-link" data-view="developer"><span class="nav-icon">⌘</span> Development</button>
+        <button class="nav-link" data-view="social"><span class="nav-icon">◎</span> Social Media</button>
+        <button class="nav-link" data-view="settings"><span class="nav-icon">⚙</span> Settings</button>
         <button class="nav-link" data-view="operations"><span class="nav-icon">◈</span> Operations</button>
         <button class="nav-link" data-view="inbox"><span class="nav-icon">✉</span> Inbox <span id="inboxNavCount" class="inbox-nav-count hidden">0</span></button>
         <button class="nav-link" data-view="attention"><span class="nav-icon">◇</span> Attention <span id="attentionNavCount" class="attention-nav-count hidden">0</span></button>
@@ -55,69 +59,134 @@
             <div id="presenceStatus" class="presence-status" role="status" aria-live="polite">Standing by</div>
             <p id="presenceHint">Select the orb or type below to talk with Archer.</p>
           </div>
-          <div class="presence-summary" aria-label="Local mission status">
-            <button type="button" class="presence-metric" data-go-view="missions"><span class="metric-caption">ACTIVE MISSIONS</span><strong id="presenceActiveMissions">0</strong><small>Ready or running</small></button>
-            <button type="button" class="presence-metric" data-go-view="missions"><span class="metric-caption">TASKS TODAY</span><strong id="presenceTasksToday">0</strong><small>Completed locally</small></button>
-            <button type="button" class="presence-metric" data-go-view="attention"><span class="metric-caption">NEEDS ATTENTION</span><strong id="presenceAttentionCount">0</strong><small>Failed mission tasks</small></button>
-          </div>
             </div>
           <section class="panel archer-conversation" aria-label="Conversation with Archer">
             <div class="conversation-title"><div><h2>Conversation</h2><p>Talk, assign work, or pick up the thread.</p></div><span class="conversation-mode" id="conversationMode">TEXT READY</span></div>
-            <div id="homeDevelopmentPulse" class="archer-work-pulse" data-tone="idle" role="status" aria-live="polite" aria-label="Most recent coding assignment">
-              <span class="archer-work-kicker">DEVELOPMENT</span>
-              <div class="archer-work-copy">
-                <strong id="homeDevelopmentLabel">No development assignments</strong>
-                <span id="homeDevelopmentDetail">Tell Archer what to work on in a registered project.</span>
-              </div>
-              <span class="archer-work-status" id="homeDevelopmentStatus">IDLE</span>
-              <span class="archer-work-audit" id="homeDevelopmentAudit" hidden></span>
-              <div id="homeDevelopmentProgress" class="archer-work-progress" hidden aria-label="Development task verification progress">
-                <div class="archer-work-track"><div id="homeDevelopmentBar" class="archer-work-bar"></div></div>
-                <span id="homeDevelopmentCount" class="archer-work-count"></span>
-              </div>
-              <div id="homeDevelopmentSetup" class="archer-work-setup" hidden>
-                <span id="homeDevelopmentSetupText"></span>
-                <details class="archer-work-setup-details" id="homeDevelopmentSetupDetails">
-                  <summary>View exact setup steps</summary>
-                  <p class="archer-work-setup-list" id="homeDevelopmentSetupInstructions"></p>
-                  <p class="archer-work-setup-warning">Do these steps on your personal Archer machine. Never paste tokens into the chat, project notes, or GitHub files. Refreshing the checks does not start any work.</p>
-                  <button id="homeDevelopmentSetupRefresh" type="button" class="archer-work-setup-refresh" data-allow-busy="true">Refresh checks</button>
-                </details>
-              </div>
-              <a id="homeDevelopmentReview" class="archer-work-review" href="#" target="_blank" rel="noopener noreferrer" hidden>Review verified draft PR</a>
-              <div id="homeOwnerFeedback" class="archer-owner-feedback" hidden>
-                <button id="homeOwnerFeedbackCheck" type="button" data-allow-busy="true">Check owner review comments</button>
-                <span id="homeOwnerFeedbackStatus" role="status" aria-live="polite">No review comments checked yet.</span>
-                <p id="homeOwnerFeedbackBody" hidden></p>
-                <div id="homeOwnerRevision" class="archer-owner-revision" hidden>
-                  <label><input type="checkbox" id="homeOwnerRevisionTests" /> Authorize one new additive regression test under GeoShift.Tests (existing tests and CI stay protected)</label>
-                  <button type="button" id="homeOwnerRevisionAuthorize" data-allow-busy="true" disabled>Authorize one revision of this draft</button>
-                  <span>May use API credits within configured limits. Rechecks the exact draft head and CI. No merge, deployment or customer contact.</span>
-                </div>
-              </div>
-              <div id="homeDevelopmentSource" class="archer-work-source" hidden>
-                <button id="homeDevelopmentSourceVerify" type="button" data-allow-busy="true">Verify GitHub source</button>
-                <span id="homeDevelopmentSourceStatus">Source not checked. Compare the verified commit with your local GeoShift checkout before starting coding.</span>
-              </div>
-            </div>
-            <div id="homeMissionPulse" class="archer-work-pulse archer-mission-pulse" role="status" aria-live="polite" hidden>
-              <span class="archer-work-kicker">MISSION</span>
-              <div class="archer-work-copy"><strong id="homeMissionLabel"></strong><span>Authorized mission execution</span></div>
-              <span class="archer-work-status" id="homeMissionStatus"></span>
-              <div id="homeMissionProgress" class="archer-work-progress" role="status" aria-label="Mission task progress">
-                <div class="archer-work-track"><div id="homeMissionBar" class="archer-work-bar"></div></div>
-                <span id="homeMissionCount" class="archer-work-count"></span>
-              </div>
-            </div>
             <div id="chatMessages" class="chat-messages" aria-live="off"></div>
             <form id="chatForm" class="chat-composer">
               <textarea id="chatText" rows="2" maxlength="3000" placeholder="Ask Archer something or give him a direction…" aria-label="Message to Archer"></textarea>
               <div class="chat-composer-controls">
                 <button class="button secondary voice-button" id="voiceInputButton" type="button" aria-pressed="false" title="Push to talk (speech recognition if supported)">🎙 Speak</button>
+              <button type="button" class="voice-stop" id="voiceEndConversation" data-allow-busy="true" disabled>End conversation</button>
+                <button type="button" class="button secondary" data-go-view="settings">Voice settings</button>
                 <button class="button primary chat-send" id="sendChatButton" type="submit">Send ↗</button>
               </div>
             </form>
-            <div class="voice-preferences">
+          </section>
+          </div>
+        </section>
+        <section id="dashboardView" class="view hidden">
+          <div class="hero"><div class="eyebrow">OWNER OVERVIEW</div><h1>Business dashboard<span class="accent">.</span></h1><p>Recorded income, expenses and business activity across your portfolio.</p></div>
+          <div class="workspace-tools"><label>Month (UTC) <input id="businessMonth" type="month" /></label></div>
+          <div class="stats">
+            <div class="stat"><span class="stat-label">RECORDED REVENUE</span><strong id="businessRevenue">—</strong><small>Manual cash records · USD</small></div>
+            <div class="stat"><span class="stat-label">RECORDED EXPENSES</span><strong id="businessExpense">—</strong><small>Manual cash records · USD</small></div>
+            <div class="stat"><span class="stat-label">RECORDED NET CASH</span><strong id="businessNet">—</strong><small>Not accounting profit</small></div>
+            <div class="stat"><span class="stat-label">TRACKED BUSINESSES</span><strong id="businessCount">—</strong><small>Projects, brands and cash records</small></div>
+          </div>
+                    <div class="presence-summary" aria-label="Local mission status">
+            <button type="button" class="presence-metric" data-go-view="missions"><span class="metric-caption">ACTIVE MISSIONS</span><strong id="presenceActiveMissions">0</strong><small>Ready or running</small></button>
+            <button type="button" class="presence-metric" data-go-view="missions"><span class="metric-caption">TASKS TODAY</span><strong id="presenceTasksToday">0</strong><small>Completed locally</small></button>
+            <button type="button" class="presence-metric" data-go-view="attention"><span class="metric-caption">NEEDS ATTENTION</span><strong id="presenceAttentionCount">0</strong><small>Failed mission tasks</small></button>
+          </div>
+
+          <section class="panel workspace-panel"><div class="panel-header"><div><h2>Daily briefing</h2><p>Latest saved local operations report; generated without an AI request.</p></div></div><div class="workspace-body"><pre id="dailyBusinessReport" class="report-text">No saved daily briefing yet.</pre></div></section>
+          <section class="panel workspace-panel"><div class="panel-header"><div><h2>Business breakdown</h2><p>Actual owner-entered cash records, not platform estimates</p></div></div><div class="workspace-body"><div class="workspace-table"><table><thead><tr><th>Business</th><th>Revenue</th><th>Expenses</th><th>Net cash</th></tr></thead><tbody id="businessBreakdown"></tbody></table></div></div></section>
+          <section class="panel workspace-panel"><div class="panel-header"><div><h2>Cash records</h2><p>No payment accounts connected. Enter actual receipts and invoices; never enter bank credentials.</p></div></div><div class="workspace-body">
+            <form id="businessCashForm" class="workspace-form"><label>Date<input id="businessDate" type="date" required /></label><label>Business<input id="businessName" maxlength="80" required placeholder="GeoShift, brand name or Archer overhead" /></label><label>Type<select id="businessKind"><option>Revenue</option><option>Expense</option></select></label><label>USD amount<input id="businessAmount" type="number" min=".01" max="1000000" step=".01" required /></label><label class="workspace-wide">Source / note<input id="businessNote" maxlength="250" required placeholder="Invoice or payout reference (no secrets)" /></label><button class="button primary" type="submit">Record cash entry</button></form>
+            <div class="workspace-table"><table><thead><tr><th>Date</th><th>Business</th><th>Type</th><th>Amount</th><th>Source</th><th></th></tr></thead><tbody id="businessEntries"></tbody></table></div>
+            <p class="workspace-help">AI estimates below are separate; record the actual invoice once as an expense to avoid double-counting.</p>
+          </div></section>
+                    <section class="panel usage-panel" aria-labelledby="usageHeading">
+            <div class="usage-panel-heading">
+              <div><h2 id="usageHeading">AI Usage &amp; Cost</h2><p>Estimated API spending, based on token counts returned by OpenAI</p></div>
+              <span class="usage-mode" id="usageModelMode">Checking model routing...</span>
+            </div>
+            <div class="usage-stats">
+              <div class="usage-stat"><span>THIS MONTH (UTC)</span><strong id="usageMonthCost">$0.0000</strong><small>Estimated API cost</small></div>
+              <div class="usage-stat"><span>ALL TIME TRACKED</span><strong id="usageLifetimeCost">$0.0000</strong><small>Since tracking was enabled</small></div>
+              <div class="usage-stat"><span>THIS MONTH TOKENS</span><strong id="usageMonthTokens">0</strong><small id="usageTokenDetail">Input + output</small></div>
+              <div class="usage-stat"><span>API REQUESTS</span><strong id="usageRequests">0</strong><small id="usageRequestDetail">0 web searches this month</small></div>
+            </div>
+            <div class="usage-details">
+              <div class="usage-detail-section">
+                <h3>Models used <span>Current UTC month</span></h3>
+                <div id="usageModelBreakdown" class="usage-model-list"><p class="usage-empty">No usage recorded yet.</p></div>
+              </div>
+              <div class="usage-detail-section">
+                <h3>Recent requests <span>Latest 8</span></h3>
+                <div class="usage-table-scroll">
+                  <table class="usage-table"><thead><tr><th>Task</th><th>Model</th><th>Tokens</th><th>Est. cost</th></tr></thead>
+                    <tbody id="usageRecentRows"><tr><td colspan="4">No requests recorded yet.</td></tr></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+            <p class="usage-disclaimer" id="usageDisclaimer">Estimates only, not a billing statement. Usage begins when tracking is installed; no historical backfill.</p>
+            <div class="spend-guard">
+              <div class="spend-guard-top">
+                <div><h3>Spending safeguards</h3><p id="spendStatus" role="status">Checking local API budget…</p></div>
+                <span id="spendPauseIndicator" class="developer-readonly">ACTIVE</span>
+              </div>
+              <div class="spend-guard-metrics">
+                <div><span>COUNTED THIS MONTH</span><strong id="spendCounted">$0.0000</strong></div>
+                <div><span>REMAINING ALLOWANCE</span><strong id="spendRemaining">$10.0000</strong></div>
+                <div><span>UNCERTAIN / IN-FLIGHT</span><strong id="spendUncertain">$0.0000</strong></div>
+              </div>
+              <form id="spendSettingsForm" class="spend-guard-form">
+                <label>Monthly budget (USD)
+                  <input id="spendMonthly" type="number" min="1" max="250" step=".5" value="10" required />
+                </label>
+                <label>Maximum reservation per request (USD)
+                  <input id="spendPerRequest" type="number" min=".05" max="5" step=".05" value="1" required />
+                </label>
+                <label class="voice-toggle"><input id="spendPaused" type="checkbox" /> Pause all paid Archer AI requests</label>
+                <button type="submit" class="button primary" id="spendSaveButton">Save limits</button>
+              </form>
+              <div class="workspace-body">
+                <h3>Funding authorization</h3>
+                <p id="fundingStatus" role="status">Checking funding…</p>
+                <form id="fundingForm" class="workspace-form">
+                  <label>UTC month<input id="fundingMonth" type="month" readonly required /></label>
+                  <label>Collected revenue (USD)<input id="fundingRevenue" type="number" min="0" max="1000000" step=".01" required value="0" /></label>
+                  <label>Other costs &amp; obligations (USD)<input id="fundingCosts" type="number" min="0" max="1000000" step=".01" required value="0" /></label>
+                  <label>One-month startup investment (USD)<input id="fundingStartup" type="number" min="0" max="250" step=".01" required value="0" /></label>
+                  <label>Cash to retain (USD)<input id="fundingReserve" type="number" min="0" max="1000000" step=".01" required value="0" /></label>
+                  <label class="voice-toggle"><input id="fundingConfirm" type="checkbox" required /> I confirm actual collected revenue and all other obligations, and approve this startup investment for this month only.</label>
+                  <button class="button primary" type="submit" id="fundingSave">Confirm funding</button>
+                </form>
+                <p class="workspace-help">Optional tighter funding control. Without a funding plan, the existing monthly limit applies. A confirmed plan expires at month-end and must be reconfirmed. Startup investment is not profit. Include hosting, taxes, refunds, other providers and bills; exclude the AI usage already counted here. No automatic renewal of a funding plan. Existing paid Realtime and Twilio are held until metered.</p>
+              </div>
+              <p class="spend-guard-note">Guardrails apply to Archer chat, planning, research and automated tasks. They count estimated costs and reserve capacity before requests. Not an OpenAI billing cap; rate changes and third-party clients aren't controlled. Stopping an active call isn't guaranteed.</p>
+            </div>
+          </section>
+
+        </section>
+        <section id="socialView" class="view hidden">
+          <div class="hero"><div class="eyebrow">CONTENT BUSINESS</div><h1>Social media<span class="accent">.</span></h1><p>Manage brand plans, accounts, niches, budgets and launch research.</p></div>
+          <div class="stats"><div class="stat"><span class="stat-label">PLANNED ACCOUNTS</span><strong id="socialAccountCount">0</strong><small>Not connected</small></div><div class="stat"><span class="stat-label">MONTHLY PLAN LIMIT</span><strong id="socialBudgetTotal">—</strong><small>USD · planning only</small></div><div class="stat"><span class="stat-label">ALLOCATED</span><strong id="socialAllocated">—</strong><small>Across account plans</small></div><div class="stat"><span class="stat-label">PLATFORM REVENUE</span><strong>—</strong><small>Not connected</small></div></div>
+          <section class="panel workspace-panel"><div class="panel-header"><div><h2>Spending rules</h2><p>Allocations cannot exceed this owner-set planning limit. No provider charges are authorized.</p></div></div><div class="workspace-body"><form id="socialBudgetForm" class="workspace-form"><label>Monthly planning limit (USD)<input id="socialBudgetInput" type="number" min="0" max="1000000" step=".01" required /></label><button type="submit" class="button primary">Save limit</button></form><p class="workspace-help">Archer’s existing AI request safeguards are on Business Dashboard. This allocation is not a live spending cap.</p></div></section>
+          <section class="panel workspace-panel"><div class="panel-header"><div><h2>Account portfolio</h2><p>Register planned accounts; OAuth, publishing and analytics are not connected.</p></div></div><div class="workspace-body">
+          <form id="socialAccountForm" class="workspace-form"><input type="hidden" id="socialEditId" /><label>Brand<input id="socialBrand" maxlength="80" required /></label><label>Platform<select id="socialPlatform"><option>YouTube</option><option>Instagram</option><option>TikTok</option><option>Facebook</option><option>Other</option></select></label><label>Handle (optional)<input id="socialHandle" maxlength="100" /></label><label>Niche<input id="socialNiche" maxlength="120" required /></label><label>Monthly allocation (USD)<input id="socialAccountBudget" type="number" min="0" max="1000000" step=".01" value="0" required /></label><button class="button primary" type="submit" id="socialSaveAccount">Save account plan</button><button class="button secondary" type="button" id="socialCancelEdit">Clear form</button></form>
+          <div class="workspace-table"><table><thead><tr><th>Brand</th><th>Platform</th><th>Handle</th><th>Niche</th><th>Budget</th><th>Connection</th><th></th></tr></thead><tbody id="socialAccounts"></tbody></table></div></div></section>
+          <section class="panel workspace-panel">
+            <div class="panel-header"><div><h2>Recurring content production</h2><p>Account-linked trend research and original text drafts. No posting or rendering yet.</p></div><button type="button" class="button secondary" data-go-view="operations">Authorize schedules</button></div>
+            <div class="workspace-body">
+              <form id="mediaScheduleForm" class="workspace-form">
+                <label>Account plan<select id="mediaScheduleAccount" required></select></label>
+                <label>Interval<select id="mediaScheduleInterval"><option value="24">Daily</option><option value="12">Every 12 hours</option><option value="6">Every 6 hours</option></select></label>
+                <label>Priority<input id="mediaSchedulePriority" type="number" min="1" max="5" value="3" required /></label>
+                <button type="submit" class="button primary" id="mediaSchedulePrepare">Prepare content schedule</button>
+              </form>
+              <p class="workspace-help">Prepare here, then explicitly authorize bounded runs in Operations. All AI requests draw from the global spending guard. Approval below is editorial only; it never sends content to a platform.</p>
+              <div id="mediaDrafts"></div>
+            </div>
+          </section>
+          <section class="panel workspace-panel"><div class="panel-header"><div><h2>Latest research</h2><p>Saved reports from Archer's social media launch mission</p></div><button class="button secondary" type="button" data-go-view="missions">Mission Control</button></div><div class="workspace-body"><p id="socialMissionStatus">No mission prepared.</p><div id="socialReports"></div><p class="workspace-help">Tell Archer “prepare social media business” in conversation, then “start social media research” when ready to authorize AI calls.</p></div></section>
+        </section>
+        <section id="settingsView" class="view hidden">
+          <div class="hero"><div class="eyebrow">OWNER PREFERENCES</div><h1>Settings<span class="accent">.</span></h1><p>Configure how Archer listens, presents information and handles your context.</p></div>
+          <section class="panel workspace-panel"><div class="panel-header"><div><h2>Voice and conversation</h2><p>Existing wake word, voice and speech controls.</p></div></div>            <div class="voice-preferences">
               <label class="voice-toggle"><input type="checkbox" id="voiceHandsFreeToggle" /> Hands-free</label>
               <label class="voice-toggle"><input type="checkbox" id="voiceWakeToggle" /> Say “Hey Archer” to wake</label>
               <label class="voice-toggle"><input type="checkbox" id="voiceAutoStandbyToggle" /> Listen for Hey Archer when opened</label>
@@ -126,7 +195,7 @@
                 <input id="voicePauseSlider" type="range" min="0.5" max="30" step="0.5" value="1.5" aria-label="Seconds of silence before Archer replies" />
                 <output id="voicePauseValue" for="voicePauseSlider" aria-live="off">1.5 sec</output>
               </label>
-              <button type="button" class="voice-stop" id="voiceEndConversation" data-allow-busy="true" disabled>End conversation</button>
+
               <details class="archer-voice-more">
                 <summary>Voice settings &amp; experimental features</summary>
                 <div class="voice-preferences-extra">
@@ -163,9 +232,9 @@
                 </div>
               </details>
             </div>
-          </section>
-          </div>
-          <details class="archer-extra-tools">
+</section>
+          <section class="panel workspace-panel"><div class="panel-header"><div><h2>Presentation monitor</h2><p>Choose a secondary screen when your browser supports window placement.</p></div></div><div class="workspace-body"><button class="button secondary" type="button" id="presentationDetect">Detect displays</button><label class="workspace-display-label">Display<select id="presentationDisplay"><option value="">Browser default</option></select></label><p id="presentationStatus" role="status">No display selected. Browser window placement and popups may be restricted.</p></div></section>
+                    <details class="archer-extra-tools">
             <summary>Optional tools <span>Mobile drafts · Your context</span></summary>
             <div class="archer-extra-content">
           <section class="panel mobile-draft-card" aria-labelledby="mobileDraftHeading">
@@ -246,6 +315,7 @@
           </section>
             </div>
           </details>
+
         </section>
         <section id="missionsView" class="view hidden">
           <div class="hero">
@@ -258,55 +328,15 @@
             <div class="stat"><span class="stat-label">ACTIVE / READY</span><strong id="statActive">0</strong><small>Ready for work</small></div>
             <div class="stat"><span class="stat-label">AI CONNECTION</span><strong class="connection-state" id="statApi">—</strong><small id="modelLabel">Check configuration</small></div>
           </div>
-          <section class="panel usage-panel" aria-labelledby="usageHeading">
-            <div class="usage-panel-heading">
-              <div><h2 id="usageHeading">AI Usage &amp; Cost</h2><p>Estimated API spending, based on token counts returned by OpenAI</p></div>
-              <span class="usage-mode" id="usageModelMode">Checking model routing...</span>
-            </div>
-            <div class="usage-stats">
-              <div class="usage-stat"><span>THIS MONTH (UTC)</span><strong id="usageMonthCost">$0.0000</strong><small>Estimated API cost</small></div>
-              <div class="usage-stat"><span>ALL TIME TRACKED</span><strong id="usageLifetimeCost">$0.0000</strong><small>Since tracking was enabled</small></div>
-              <div class="usage-stat"><span>THIS MONTH TOKENS</span><strong id="usageMonthTokens">0</strong><small id="usageTokenDetail">Input + output</small></div>
-              <div class="usage-stat"><span>API REQUESTS</span><strong id="usageRequests">0</strong><small id="usageRequestDetail">0 web searches this month</small></div>
-            </div>
-            <div class="usage-details">
-              <div class="usage-detail-section">
-                <h3>Models used <span>Current UTC month</span></h3>
-                <div id="usageModelBreakdown" class="usage-model-list"><p class="usage-empty">No usage recorded yet.</p></div>
-              </div>
-              <div class="usage-detail-section">
-                <h3>Recent requests <span>Latest 8</span></h3>
-                <div class="usage-table-scroll">
-                  <table class="usage-table"><thead><tr><th>Task</th><th>Model</th><th>Tokens</th><th>Est. cost</th></tr></thead>
-                    <tbody id="usageRecentRows"><tr><td colspan="4">No requests recorded yet.</td></tr></tbody>
-                  </table>
-                </div>
+            <div id="homeMissionPulse" class="archer-work-pulse archer-mission-pulse" role="status" aria-live="polite" hidden>
+              <span class="archer-work-kicker">MISSION</span>
+              <div class="archer-work-copy"><strong id="homeMissionLabel"></strong><span>Authorized mission execution</span></div>
+              <span class="archer-work-status" id="homeMissionStatus"></span>
+              <div id="homeMissionProgress" class="archer-work-progress" role="status" aria-label="Mission task progress">
+                <div class="archer-work-track"><div id="homeMissionBar" class="archer-work-bar"></div></div>
+                <span id="homeMissionCount" class="archer-work-count"></span>
               </div>
             </div>
-            <p class="usage-disclaimer" id="usageDisclaimer">Estimates only, not a billing statement. Usage begins when tracking is installed; no historical backfill.</p>
-            <div class="spend-guard">
-              <div class="spend-guard-top">
-                <div><h3>Spending safeguards</h3><p id="spendStatus" role="status">Checking local API budget…</p></div>
-                <span id="spendPauseIndicator" class="developer-readonly">ACTIVE</span>
-              </div>
-              <div class="spend-guard-metrics">
-                <div><span>COUNTED THIS MONTH</span><strong id="spendCounted">$0.0000</strong></div>
-                <div><span>REMAINING ALLOWANCE</span><strong id="spendRemaining">$10.0000</strong></div>
-                <div><span>UNCERTAIN / IN-FLIGHT</span><strong id="spendUncertain">$0.0000</strong></div>
-              </div>
-              <form id="spendSettingsForm" class="spend-guard-form">
-                <label>Monthly budget (USD)
-                  <input id="spendMonthly" type="number" min="1" max="250" step=".5" value="10" required />
-                </label>
-                <label>Maximum reservation per request (USD)
-                  <input id="spendPerRequest" type="number" min=".05" max="5" step=".05" value="1" required />
-                </label>
-                <label class="voice-toggle"><input id="spendPaused" type="checkbox" /> Pause all paid Archer AI requests</label>
-                <button type="submit" class="button primary" id="spendSaveButton">Save limits</button>
-              </form>
-              <p class="spend-guard-note">Guardrails apply to Archer chat, planning, research and automated tasks. They count estimated costs and reserve capacity before requests. Not an OpenAI billing cap; rate changes and third-party clients aren't controlled. Stopping an active call isn't guaranteed.</p>
-            </div>
-          </section>
           <div class="main-grid">
             <section class="panel missions-panel"><div class="panel-header"><div><h2>Missions</h2><p>Your current objectives</p></div><span id="missionCount" class="count">0</span></div><div id="missionList" class="mission-list"></div></section>
             <section class="panel details-panel"><div class="panel-header"><div><h2 id="detailHeading">Mission overview</h2><p id="detailSubheading">Select a mission to view its progress</p></div><span id="missionBadge" class="status-badge hidden"></span></div><div id="missionDetail" class="detail-body"><div class="empty-detail"><div class="big-icon">◎</div><h3>Mission awaiting command</h3><p>Create your first mission to begin.</p></div></div></section>
@@ -316,6 +346,43 @@
           <div class="hero"><div class="eyebrow">DEVELOPMENT OPERATIONS <span class="eyebrow-line"></span></div>
             <h1 id="developerHeading">Development<span class="accent">.</span></h1>
             <p>Tell Archer what to accomplish. Follow his work and review the results.</p></div>
+            <div id="homeDevelopmentPulse" class="archer-work-pulse" data-tone="idle" role="status" aria-live="polite" aria-label="Most recent coding assignment">
+              <span class="archer-work-kicker">DEVELOPMENT</span>
+              <div class="archer-work-copy">
+                <strong id="homeDevelopmentLabel">No development assignments</strong>
+                <span id="homeDevelopmentDetail">Tell Archer what to work on in a registered project.</span>
+              </div>
+              <span class="archer-work-status" id="homeDevelopmentStatus">IDLE</span>
+              <span class="archer-work-audit" id="homeDevelopmentAudit" hidden></span>
+              <div id="homeDevelopmentProgress" class="archer-work-progress" hidden aria-label="Development task verification progress">
+                <div class="archer-work-track"><div id="homeDevelopmentBar" class="archer-work-bar"></div></div>
+                <span id="homeDevelopmentCount" class="archer-work-count"></span>
+              </div>
+              <div id="homeDevelopmentSetup" class="archer-work-setup" hidden>
+                <span id="homeDevelopmentSetupText"></span>
+                <details class="archer-work-setup-details" id="homeDevelopmentSetupDetails">
+                  <summary>View exact setup steps</summary>
+                  <p class="archer-work-setup-list" id="homeDevelopmentSetupInstructions"></p>
+                  <p class="archer-work-setup-warning">Do these steps on your personal Archer machine. Never paste tokens into the chat, project notes, or GitHub files. Refreshing the checks does not start any work.</p>
+                  <button id="homeDevelopmentSetupRefresh" type="button" class="archer-work-setup-refresh" data-allow-busy="true">Refresh checks</button>
+                </details>
+              </div>
+              <a id="homeDevelopmentReview" class="archer-work-review" href="#" target="_blank" rel="noopener noreferrer" hidden>Review verified draft PR</a>
+              <div id="homeOwnerFeedback" class="archer-owner-feedback" hidden>
+                <button id="homeOwnerFeedbackCheck" type="button" data-allow-busy="true">Check owner review comments</button>
+                <span id="homeOwnerFeedbackStatus" role="status" aria-live="polite">No review comments checked yet.</span>
+                <p id="homeOwnerFeedbackBody" hidden></p>
+                <div id="homeOwnerRevision" class="archer-owner-revision" hidden>
+                  <label><input type="checkbox" id="homeOwnerRevisionTests" /> Authorize one new additive regression test under GeoShift.Tests (existing tests and CI stay protected)</label>
+                  <button type="button" id="homeOwnerRevisionAuthorize" data-allow-busy="true" disabled>Authorize one revision of this draft</button>
+                  <span>May use API credits within configured limits. Rechecks the exact draft head and CI. No merge, deployment or customer contact.</span>
+                </div>
+              </div>
+              <div id="homeDevelopmentSource" class="archer-work-source" hidden>
+                <button id="homeDevelopmentSourceVerify" type="button" data-allow-busy="true">Verify GitHub source</button>
+                <span id="homeDevelopmentSourceStatus">Source not checked. Compare the verified commit with your local GeoShift checkout before starting coding.</span>
+              </div>
+            </div>
           <section class="panel dev-project-panel" aria-labelledby="projectRegistryHeading">
             <div class="panel-header"><div><h2 id="projectRegistryHeading">Project</h2><p>Choose the application or business.</p></div><button id="developmentRefreshButton" class="button secondary" type="button">Refresh</button></div>
             <div class="coding-agent-content">
@@ -324,6 +391,8 @@
               <p id="developmentBatchStatus" role="status" class="dev-help">Checking configuration…</p>
             </div>
           </section>
+          <section class="panel workspace-panel"><div class="panel-header"><div><h2>Commercial rules &amp; workload</h2><p>Set pricing proposals and existing worker priority / daily coding-attempt limit per project.</p></div></div><div class="workspace-body">
+          <form id="developmentRulesForm" class="workspace-form"><label>Registered project<select id="developmentRuleProject"></select></label><label>Pricing model<select id="developmentPriceModel"><option>Unpriced</option><option>One-time</option><option>Monthly</option><option>Annual</option><option>Hourly</option><option>Custom</option></select></label><label>Price (USD)<input id="developmentPrice" type="number" min="0" max="1000000" step=".01" value="0" required /></label><label>Priority (1–5)<input id="developmentRulePriority" type="number" min="1" max="5" required /></label><label>Daily coding attempts (1–12)<input id="developmentRuleAttempts" type="number" min="1" max="12" required /></label><button type="submit" class="button primary" id="developmentRulesSave">Save rules</button></form><p class="workspace-help">Pricing is saved for planning, not applied to live checkout. Workload settings update the existing project policy; no new work is authorized.</p></div></section>
           <section class="panel dev-assignment-panel"><div class="panel-header"><div><h2>New assignment</h2><p>Describe the outcome, not the code.</p></div></div><div class="coding-agent-content">
               <form id="projectObjectiveForm">
                 <label>What do you want Archer to accomplish? <textarea id="projectObjectiveText" required minlength="15" maxlength="1000" rows="3" placeholder="Describe the result you want."></textarea></label>
@@ -467,6 +536,27 @@
             <h1 id="operationsHeading">Operations<span class="accent">.</span></h1>
             <p>Read-only monitoring of approved public websites. Archer cannot see customer purchases, revenue or support tickets without separate integrations.</p>
           </div>
+          <section class="panel workspace-panel" aria-labelledby="scheduleHeading">
+            <div class="panel-header"><div><h2 id="scheduleHeading">Autonomous research schedules</h2><p>Recurring public research within explicit time, attempt and AI budget limits.</p></div></div>
+            <div class="workspace-body">
+              <form id="researchScheduleForm" class="workspace-form">
+                <label>Name<input id="scheduleName" maxlength="80" minlength="3" required placeholder="Social media trends" /></label>
+                <label>Repeat every<select id="scheduleInterval"><option value="24">24 hours</option><option value="12">12 hours</option><option value="6">6 hours</option><option value="1">1 hour</option></select></label>
+                <label>Priority (1–5)<input id="schedulePriority" type="number" min="1" max="5" value="3" required /></label>
+                <label class="workspace-wide">Research objective<input id="scheduleObjective" maxlength="1000" minlength="15" required placeholder="Find current trends in our niche and cite public sources" /></label>
+                <button type="submit" class="button primary">Prepare schedule</button>
+              </form>
+              <form id="researchArmForm" class="workspace-form">
+                <label>Prepared schedule<select id="scheduleArmId"></select></label>
+                <label>Maximum attempts<input id="scheduleRuns" type="number" min="1" max="28" value="7" required /></label>
+                <label>Authorization days<input id="scheduleDays" type="number" min="1" max="7" value="7" required /></label>
+                <label class="voice-toggle"><input id="scheduleRestart" type="checkbox" /> Resume after safe restart</label>
+                <button id="scheduleArmButton" type="submit" class="button primary">Authorize recurring research</button>
+              </form>
+              <div class="workspace-table"><table><thead><tr><th>Schedule</th><th>Status</th><th>Next due</th><th>Attempts left</th><th>Expires</th><th></th></tr></thead><tbody id="scheduleRows"></tbody></table></div>
+              <p class="workspace-help">No schedule is enabled by preparation. Runs make budget-checked AI requests; an uncertain or failed run stops its schedule. Missed runs are not replayed. No posts, purchases, messages or code changes are authorized here. Reports stay in Mission Control.</p>
+            </div>
+          </section>
           <section class="panel operations-briefing" aria-labelledby="briefingHeading">
             <div class="panel-header">
               <div><h2 id="briefingHeading">Daily briefing preview</h2>
@@ -636,5 +726,6 @@
   <script src="/js/inbox.js" defer></script>
   <script src="/js/mobile-drafts.js" defer></script>
   <script src="/js/mobile-sessions.js" defer></script>
+  <script src="/js/business-workspace.js" defer></script>
 </body>
 </html>

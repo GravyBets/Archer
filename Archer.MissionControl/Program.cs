@@ -20,6 +20,7 @@ builder.Services.AddHostedService<WebsiteMonitorWorker>();
 // Local inbox materializes source-backed events; no push, SMS or AI side effects.
 builder.Services.AddSingleton<OperatorInboxService>();
 builder.Services.AddHostedService<OperatorInboxWorker>();
+builder.Services.AddHostedService<BusinessOperationsWorker>();
 builder.Services.AddHttpClient("gateway-loopback", client =>
 {
     client.Timeout = TimeSpan.FromSeconds(6);
@@ -166,8 +167,9 @@ app.MapGet("/api/spending", async (ApiUsageLedger ledger, CancellationToken ct) 
     Results.Ok(await ledger.SpendingAsync(ct)));
 
 app.MapPost("/api/spending/settings", async Task<IResult> (
-    ApiUsageLedger.SpendSettingsRequest request, ApiUsageLedger ledger, CancellationToken ct) =>
+    HttpContext context, ApiUsageLedger.SpendSettingsRequest request, ApiUsageLedger ledger, CancellationToken ct) =>
 {
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
     try
     {
         var settings = await ledger.UpdateSpendSettingsAsync(request, ct);
@@ -177,6 +179,14 @@ app.MapPost("/api/spending/settings", async Task<IResult> (
             message = "Local budget settings saved. Limits are estimates, not a provider billing cap."
         });
     }
+    catch (ArgumentException error) { return Results.BadRequest(new { error = error.Message }); }
+});
+
+app.MapPost("/api/spending/funding", async Task<IResult> (HttpContext context,
+    FundingPlanRequest request, ApiUsageLedger ledger, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    try { return Results.Ok(await ledger.ConfirmFundingAsync(request, ct)); }
     catch (ArgumentException error) { return Results.BadRequest(new { error = error.Message }); }
 });
 
@@ -783,6 +793,7 @@ app.MapPost("/api/missions/{id:guid}/autorun", async Task<IResult> (Guid id, Set
     {
         var mission = state.Missions.FirstOrDefault(m => m.Id == id);
         if (mission is null) return "notfound";
+        if (mission.ResearchScheduleId is not null) return "scheduled";
         if (!request.Enabled)
         {
             mission.AutoRunEnabled = false;
@@ -809,6 +820,7 @@ app.MapPost("/api/missions/{id:guid}/autorun", async Task<IResult> (Guid id, Set
     return result switch
     {
         "notfound" => Results.NotFound(new { error = "Mission not found." }),
+        "scheduled" => Results.Conflict(new { error = "Manage scheduled missions from Operations." }),
         "ineligible" => Results.Conflict(new { error = "Create a plan with pending tasks first. Retry failed tasks before enabling automatic execution." }),
         "armed" => Results.Ok(new { message = "Automatic research enabled for up to three tasks. Keep Archer running." }),
         _ => Results.Ok(new { message = "Automatic research paused. Any currently running task may finish." })
@@ -825,6 +837,7 @@ app.MapPost("/api/missions/{id:guid}/run", async Task<IResult> (Guid id, RunMiss
     {
         var mission = state.Missions.FirstOrDefault(m => m.Id == id);
         if (mission is null) return "notfound";
+        if (mission.ResearchScheduleId is not null) return "scheduled";
         if (mission.Status is "Running" or "Archived" || mission.AutoRunEnabled) return "busy";
         if (mission.Tasks.Count == 0) return "unplanned";
         if (!mission.Tasks.Any(t => t.Status == "Pending")) return "nothing";
@@ -837,6 +850,7 @@ app.MapPost("/api/missions/{id:guid}/run", async Task<IResult> (Guid id, RunMiss
         return started == "notfound" ? Results.NotFound(new { error = "Mission not found." }) :
             Results.Conflict(new { error = started switch
             {
+                "scheduled" => "Manage scheduled missions from Operations.",
                 "busy" => "Mission is already running, archived, or automatic execution is armed.",
                 "unplanned" => "Create a mission plan first.",
                 _ => "No pending tasks. Retry a failed task or create a new mission."
@@ -917,7 +931,7 @@ app.MapPost("/api/missions/{id:guid}/tasks/{taskId:guid}/retry", async Task<IRes
     var updated = await store.UpdateAsync(state =>
     {
         var mission = state.Missions.FirstOrDefault(m => m.Id == id);
-        if (mission is null || mission.Status == "Running" || mission.Status == "Archived") return false;
+        if (mission is null || mission.ResearchScheduleId is not null || mission.Status == "Running" || mission.Status == "Archived") return false;
         var task = mission.Tasks.FirstOrDefault(t => t.Id == taskId && t.Status == "Failed");
         if (task is null) return false;
         task.Status = "Pending";
@@ -968,15 +982,21 @@ app.MapPost("/api/chat", async Task<IResult> (HttpContext context, ChatRequest r
         var homeLayoutHandled = ConversationHomeLayout.IsLocallyHandled(message);
         var operatorHandled = ConversationOperatorControls.IsRequest(message);
         var draftReviewHandled = ConversationDraftReviewStatus.IsRequest(message);
+        var socialMediaHandled = ConversationSocialMedia.IsRequest(message);
+        var scheduleHandled = ResearchSchedulePolicy.IsCommand(message);
         if (request.DirectOwnerInput && LocalDevelopmentRequest(context) &&
-            (homeLayoutHandled || operatorHandled || draftReviewHandled ||
+            (scheduleHandled || socialMediaHandled || homeLayoutHandled || operatorHandled || draftReviewHandled ||
              ConversationAssignments.LooksLikeAssignment(message) ||
              ConversationAssignments.IsStatusRequest(message) ||
              ConversationResearch.LooksLikeResearch(message) || ConversationResearchResults.IsRequest(message)))
         {
             var localAnswer = await store.UpdateAsync(state =>
             {
-                var result = homeLayoutHandled
+                var result = scheduleHandled
+                    ? ResearchSchedulePolicy.Answer(state, message, DateTimeOffset.UtcNow)
+                    : socialMediaHandled
+                    ? ConversationSocialMedia.Answer(state, message, ai.IsConfigured, DateTimeOffset.UtcNow)
+                    : homeLayoutHandled
                     ? ConversationHomeLayout.Answer(state, message)
                     : operatorHandled
                     ? ConversationOperatorControls.Answer(state, message, ai.IsConfigured, DateTimeOffset.UtcNow)
@@ -1045,14 +1065,20 @@ app.MapPost("/api/companion/message", async Task<IResult> (HttpContext context, 
         var homeLayoutHandled = ConversationHomeLayout.IsLocallyHandled(message);
         var operatorHandled = ConversationOperatorControls.IsRequest(message);
         var draftReviewHandled = ConversationDraftReviewStatus.IsRequest(message);
-        if (homeLayoutHandled || operatorHandled || draftReviewHandled ||
+        var socialMediaHandled = ConversationSocialMedia.IsRequest(message);
+        var scheduleHandled = ResearchSchedulePolicy.IsCommand(message);
+        if (scheduleHandled || socialMediaHandled || homeLayoutHandled || operatorHandled || draftReviewHandled ||
             ConversationAssignments.LooksLikeAssignment(message) ||
             ConversationAssignments.IsStatusRequest(message) ||
             ConversationResearch.LooksLikeResearch(message) || ConversationResearchResults.IsRequest(message))
         {
             var result = await store.UpdateAsync(s =>
             {
-                var answer = homeLayoutHandled
+                var answer = scheduleHandled
+                    ? ResearchSchedulePolicy.Answer(s, message, DateTimeOffset.UtcNow)
+                    : socialMediaHandled
+                    ? ConversationSocialMedia.Answer(s, message, ai.IsConfigured, DateTimeOffset.UtcNow)
+                    : homeLayoutHandled
                     ? ConversationHomeLayout.Answer(s, message)
                     : operatorHandled
                     ? ConversationOperatorControls.Answer(s, message, ai.IsConfigured, DateTimeOffset.UtcNow)
@@ -1481,6 +1507,118 @@ app.MapPost("/api/development/batches/{id:guid}/pause", async Task<IResult> (Htt
     if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
     return await worker.PauseAsync(id, ct) ? Results.Ok(new { message = "Paused; an in-flight operation may finish." }) :
         Results.NotFound();
+});
+
+// Owner-only business configuration; no payment or social provider calls.
+app.MapPost("/api/business/cash", async Task<IResult> (HttpContext context, CashEntryRequest request, JsonFileStore store, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    try { return Results.Ok(await store.UpdateAsync(s => BusinessWorkspacePolicy.AddCash(s, request), ct)); }
+    catch (ArgumentException error) { return Results.BadRequest(new { error = error.Message }); }
+});
+app.MapDelete("/api/business/cash/{id:guid}", async Task<IResult> (HttpContext context, Guid id, JsonFileStore store, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    return await store.UpdateAsync(s => s.BusinessWorkspace.CashEntries.RemoveAll(e => e.Id == id) > 0, ct)
+        ? Results.Ok(new { removed = true }) : Results.NotFound();
+});
+app.MapPost("/api/business/development", async Task<IResult> (HttpContext context, DevelopmentRuleRequest request, JsonFileStore store, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    try { return Results.Ok(await store.UpdateAsync(s => BusinessWorkspacePolicy.SaveDevelopment(s, request), ct)); }
+    catch (ArgumentException error) { return Results.BadRequest(new { error = error.Message }); }
+});
+app.MapPost("/api/business/social/budget", async Task<IResult> (HttpContext context, SocialBudgetRequest request, JsonFileStore store, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    try { return Results.Ok(new { monthlyBudgetUsd = await store.UpdateAsync(s => BusinessWorkspacePolicy.SaveSocialBudget(s, request), ct) }); }
+    catch (ArgumentException error) { return Results.BadRequest(new { error = error.Message }); }
+});
+app.MapPost("/api/business/social/accounts", async Task<IResult> (HttpContext context, SocialAccountRequest request, JsonFileStore store, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    try { return Results.Ok(await store.UpdateAsync(s => BusinessWorkspacePolicy.SaveSocial(s, request), ct)); }
+    catch (ArgumentException error) { return Results.BadRequest(new { error = error.Message }); }
+});
+app.MapDelete("/api/business/social/accounts/{id:guid}", async Task<IResult> (HttpContext context, Guid id, JsonFileStore store, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    try
+    {
+        return await store.UpdateAsync(s =>
+        {
+            if (s.ResearchSchedules.Any(x => x.SocialAccountId == id))
+                throw new ArgumentException("Remove the account's paused research schedule before deleting the plan.");
+            return s.BusinessWorkspace.SocialAccounts.RemoveAll(a => a.Id == id) > 0;
+        }, ct) ? Results.Ok(new { removed = true }) : Results.NotFound();
+    }
+    catch (ArgumentException error) { return Results.BadRequest(new { error = error.Message }); }
+});
+
+app.MapPost("/api/business/social/schedule", async Task<IResult> (HttpContext context,
+    MediaScheduleRequest request, JsonFileStore store, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    try { return Results.Ok(await store.UpdateAsync(s => MediaProductionPolicy.Prepare(s, request), ct)); }
+    catch (ArgumentException error) { return Results.BadRequest(new { error = error.Message }); }
+});
+
+app.MapPost("/api/business/social/review", async Task<IResult> (HttpContext context,
+    MediaReviewRequest request, JsonFileStore store, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    try { return Results.Ok(await store.UpdateAsync(s => MediaProductionPolicy.Review(s, request, DateTimeOffset.UtcNow), ct)); }
+    catch (ArgumentException error) { return Results.BadRequest(new { error = error.Message }); }
+});
+
+// Owner-only recurring public research. Planning a schedule does not arm it.
+app.MapPost("/api/research-schedules", async Task<IResult> (HttpContext context, CreateResearchScheduleRequest request, JsonFileStore store, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    try { return Results.Ok(await store.UpdateAsync(s => ResearchSchedulePolicy.Create(s, request), ct)); }
+    catch (ArgumentException error) { return Results.BadRequest(new { error = error.Message }); }
+});
+app.MapPost("/api/research-schedules/{id:guid}/arm", async Task<IResult> (HttpContext context, Guid id,
+    ArmResearchScheduleRequest request, JsonFileStore store, ArcherAiService ai, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    if (!ai.IsConfigured) return MissingApiKey();
+    try
+    {
+        var saved = await store.UpdateAsync(s =>
+        {
+            var schedule = s.ResearchSchedules.SingleOrDefault(x => x.Id == id);
+            if (schedule is null) return false;
+            ResearchSchedulePolicy.Arm(s, schedule, request, DateTimeOffset.UtcNow);
+            return true;
+        }, ct);
+        return saved ? Results.Ok(new { message = "Bounded research authorized." }) : Results.NotFound();
+    }
+    catch (ArgumentException error) { return Results.BadRequest(new { error = error.Message }); }
+});
+app.MapPost("/api/research-schedules/{id:guid}/pause", async Task<IResult> (HttpContext context, Guid id, JsonFileStore store, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    var saved = await store.UpdateAsync(s =>
+    {
+        var schedule = s.ResearchSchedules.SingleOrDefault(x => x.Id == id);
+        if (schedule is null) return false;
+        ResearchSchedulePolicy.Pause(s, schedule, "Paused by owner", DateTimeOffset.UtcNow);
+        return true;
+    }, ct);
+    return saved ? Results.Ok(new { message = "Paused; an in-flight request may finish." }) : Results.NotFound();
+});
+app.MapDelete("/api/research-schedules/{id:guid}", async Task<IResult> (HttpContext context, Guid id, JsonFileStore store, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    var removed = await store.UpdateAsync(s =>
+    {
+        var schedule = s.ResearchSchedules.SingleOrDefault(x => x.Id == id);
+        if (schedule is null || schedule.Enabled || s.Missions.Any(m => m.ResearchScheduleId == id && (m.Status == "Running" || m.AutoRunEnabled))) return false;
+        s.ResearchSchedules.Remove(schedule);
+        return true;
+    }, ct);
+    return removed ? Results.Ok(new { message = "Schedule removed; reports retained." }) : Results.Conflict(new { error = "Pause the schedule and let the current run finish first." });
 });
 
 app.MapFallbackToFile("index.html");

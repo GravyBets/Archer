@@ -337,6 +337,7 @@ function render() {
     ? 'split' : 'centered';
   renderDevelopmentPulse(appState.data);
   renderMissionProgress(missions);
+  window.ArcherBusinessWorkspace?.render(appState.data);
   $('statMissions').textContent = missions.length;
   $('statCompleted').textContent = missions.reduce((n, m) => n + m.tasks.filter(t => t.status === 'Completed').length, 0);
   $('statActive').textContent = missions.filter(m => ['Ready','Paused','Running'].includes(m.status)).length;
@@ -378,8 +379,10 @@ function renderDetail(m) {
   } else {
     html += `<div class="section-label">MISSION PLAN <span>${complete}/${m.tasks.length} COMPLETE</span></div>`;
     if (m.summary) html += `<p class="mission-summary">${escapeHtml(m.summary)}</p>`;
-    html += '<div class="task-list">' + m.tasks.map((t, idx) => `<div class="task"><div class="task-number ${t.status === 'Completed' ? 'complete' : ''}">${t.status === 'Completed' ? '✓' : idx + 1}</div><div class="task-content"><div class="task-line"><strong>${escapeHtml(t.title)}</strong><span class="task-tag">${escapeHtml(t.status)}</span></div><p>${escapeHtml(t.description)}</p>${t.lastError ? `<div class="task-error">${escapeHtml(t.lastError)} ${t.status === 'Failed' ? `<button class="text-button" data-action="retry" data-task="${escapeHtml(t.id)}">Retry</button>` : ''}</div>` : ''}</div></div>`).join('') + '</div>';
-    if (m.autoRunEnabled) {
+    html += '<div class="task-list">' + m.tasks.map((t, idx) => `<div class="task"><div class="task-number ${t.status === 'Completed' ? 'complete' : ''}">${t.status === 'Completed' ? '✓' : idx + 1}</div><div class="task-content"><div class="task-line"><strong>${escapeHtml(t.title)}</strong><span class="task-tag">${escapeHtml(t.status)}</span></div><p>${escapeHtml(t.description)}</p>${t.lastError ? `<div class="task-error">${escapeHtml(t.lastError)} ${t.status === 'Failed' && !m.researchScheduleId ? `<button class="text-button" data-action="retry" data-task="${escapeHtml(t.id)}">Retry</button>` : ''}</div>` : ''}</div></div>`).join('') + '</div>';
+    if (m.researchScheduleId) {
+      html += '<div class="run-actions"><button class="button secondary" data-go-view="operations">Manage recurring schedule</button></div>';
+    } else if (m.autoRunEnabled) {
       html += `<div class="run-actions"><button class="button secondary" data-action="autorun" data-enabled="false">⏸ Pause automatic execution</button><span class="mission-summary">Automatic mode active · ${m.autoRunTasksRemaining ?? 0} task attempt(s) remaining. Current work may finish after pausing.</span></div>`;
     } else if (pending && m.status !== 'Running' && m.status !== 'Archived') {
       html += `<div class="run-actions"><button class="button primary" data-action="run" data-steps="1">▶ Run next step</button><button class="button secondary" data-action="run" data-steps="3">▶ Run up to 3 steps</button></div>`;
@@ -411,6 +414,7 @@ function renderChat(conversation) {
   const wasNearBottom = (container.scrollHeight - container.scrollTop - container.clientHeight) < 80;
   const oldScroll = container.scrollTop;
   container.innerHTML = conversation.length ? conversation.map(e => `<div class="chat-message ${e.role === 'user' ? 'from-user' : 'from-archer'}"><div class="chat-speaker">${e.role === 'user' ? 'YOU' : 'ARCHER'}</div><div class="chat-content">${escapeHtml(e.content)}</div><small>${escapeHtml(humanDate(e.createdAtUtc))}</small></div>`).join('') : '<div class="chat-intro"><h3>Archer is standing by.</h3><p>Ask a question, discuss a mission, or make a decision together.</p></div>';
+  window.ArcherBusinessWorkspace?.addReferenceButtons(container, conversation);
   container.scrollTop = wasNearBottom ? container.scrollHeight : oldScroll;
 }
 async function action(run, success) {
@@ -431,13 +435,15 @@ async function action(run, success) {
   }
 }
 function showView(view) {
-  const allowed = ['archer', 'missions', 'developer', 'operations', 'inbox', 'attention', 'activity'];
+  const allowed = ['archer', 'dashboard', 'missions', 'developer', 'social', 'settings', 'operations', 'inbox', 'attention', 'activity'];
   if (!allowed.includes(view)) view = 'archer';
+  const returning = view === 'archer' && $('archerView').classList.contains('hidden');
   if (view !== 'archer') window.ArcherPresence?.stopListening();
   document.querySelectorAll('.view').forEach(section => section.classList.toggle('hidden', section.id !== `${view}View`));
   document.querySelectorAll('.nav-link').forEach(link => link.classList.toggle('active', link.dataset.view === view));
-  $('breadcrumb').textContent = ({ archer: 'ARCHER', missions: 'MISSION CONTROL', developer: 'DEVELOPER', operations: 'OPERATIONS', inbox: 'INBOX', attention: 'ATTENTION', activity: 'ACTIVITY' })[view];
-  if (view === 'operations' || view === 'archer')
+  $('breadcrumb').textContent = ({ archer: 'CONVERSATION', dashboard: 'BUSINESS DASHBOARD', missions: 'MISSION CONTROL', developer: 'DEVELOPMENT', social: 'SOCIAL MEDIA', settings: 'SETTINGS', operations: 'OPERATIONS', inbox: 'INBOX', attention: 'ATTENTION', activity: 'ACTIVITY' })[view];
+  if (returning) window.ArcherPresence?.returnToConversation?.();
+  if (view === 'operations' || view === 'archer' || view === 'settings')
     window.OperatorContext?.refresh().catch(error => console.warn('Context refresh failed:', error.message));
   if (view === 'inbox')
     window.ArcherInbox?.refresh().catch(error => console.warn('Inbox refresh failed:', error.message));
@@ -618,6 +624,12 @@ $('chatForm').addEventListener('submit', async event => {
   // finishes speaking. Typed/manual sends end the microphone session.
   const voiceMode = window.ArcherPresence?.prepareSend?.() === true;
   window.ArcherPresence?.stopSpeech();
+  const presentation = window.ArcherBusinessWorkspace?.tryPresentationCommand(message);
+  if (presentation) {
+    $('chatText').value = '';
+    window.ArcherPresence?.reply(presentation);
+    return;
+  }
   if (missionCommand) {
     setBusy(true);
     let spoken = '';
@@ -675,7 +687,7 @@ window.setInterval(() => {
   if (appState.busy) return;
   if (document.hidden) return;
   const running = Boolean(activeMissionProgress(appState.data.missions));
-  if (running) {
+  if (running || (appState.data.researchSchedules || []).some(s => s.enabled)) {
     refresh().catch(error => console.warn('Archer refresh failed:', error.message));
   } else if (developmentNeedsRefresh(appState.data)) {
     // Read-only status polling; no AI request, GitHub write, or approval.

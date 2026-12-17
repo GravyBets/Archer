@@ -61,6 +61,7 @@ public sealed class ApiUsageLedger(IWebHostEnvironment environment)
         public DateTimeOffset TrackingStartedUtc { get; set; } = DateTimeOffset.UtcNow;
         public List<UsageItem> Items { get; set; } = [];
         public SpendSettings SpendSettings { get; set; } = new();
+        public FundingPlan? FundingPlan { get; set; }
         public List<BudgetReservation> Reservations { get; set; } = [];
         public List<UnobservedCharge> UnobservedCharges { get; set; } = [];
     }
@@ -99,6 +100,39 @@ public sealed class ApiUsageLedger(IWebHostEnvironment environment)
         return null;
     }
 
+    private static FundingStatus Funding(UsageState state, DateTimeOffset now)
+    {
+        var start = MonthStart(now);
+        var known = state.Items.Where(x => x.RecordedAtUtc >= start).Sum(x => x.EstimatedCostUsd ?? 0m);
+        // Pending/ambiguous charges persist across month boundaries; never free
+        // their reserve merely because the calendar changed.
+        var counted = known + state.UnobservedCharges.Sum(x => x.ReserveEstimateUsd) +
+            state.Reservations.Sum(x => x.EstimatedUsd);
+        return RevenueFundingPolicy.Evaluate(state.FundingPlan, now, state.SpendSettings.MonthlyBudgetUsd,
+            counted, state.SpendSettings.Paused, state.Items.Any(x => !x.EstimatedCostUsd.HasValue));
+    }
+
+    public async Task<FundingStatus> FundingStatusAsync(CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try { return Funding(await LoadAsync(ct), DateTimeOffset.UtcNow); }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<FundingStatus> ConfirmFundingAsync(FundingPlanRequest request, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            var state = await LoadAsync(ct);
+            var now = DateTimeOffset.UtcNow;
+            state.FundingPlan = RevenueFundingPolicy.Confirm(request, now);
+            await SaveAsync(state, ct);
+            return Funding(state, now);
+        }
+        finally { _gate.Release(); }
+    }
+
     public async Task<object> SpendingAsync(CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
@@ -108,10 +142,8 @@ public sealed class ApiUsageLedger(IWebHostEnvironment environment)
             var start = MonthStart(DateTimeOffset.UtcNow);
             var known = state.Items.Where(x => x.RecordedAtUtc >= start)
                 .Sum(x => x.EstimatedCostUsd ?? 0m);
-            var uncertain = state.UnobservedCharges.Where(x => x.OccurredAtUtc >= start)
-                .Sum(x => x.ReserveEstimateUsd);
-            var reserved = state.Reservations.Where(x => x.ReservedAtUtc >= start)
-                .Sum(x => x.EstimatedUsd);
+            var uncertain = state.UnobservedCharges.Sum(x => x.ReserveEstimateUsd);
+            var reserved = state.Reservations.Sum(x => x.EstimatedUsd);
             var unpriced = state.Items.Count(x => x.RecordedAtUtc >= start &&
                 !x.EstimatedCostUsd.HasValue);
             return new
@@ -121,7 +153,8 @@ public sealed class ApiUsageLedger(IWebHostEnvironment environment)
                 uncertainReservedUsd = uncertain,
                 inFlightReservedUsd = reserved,
                 budgetCountedUsd = known + uncertain + reserved,
-                remainingEstimatedUsd = Math.Max(0, state.SpendSettings.MonthlyBudgetUsd - known - uncertain - reserved),
+                remainingEstimatedUsd = Funding(state, DateTimeOffset.UtcNow).AvailableUsd,
+                funding = Funding(state, DateTimeOffset.UtcNow),
                 unpricedResponses = unpriced,
                 monthStartUtc = start,
                 disclaimer = "Local conservative preflight limiter, NOT a provider spending cap. Model prices and web tool fees can change, failed requests may be charged without a usage report, and other API clients are not counted."
@@ -155,7 +188,7 @@ public sealed class ApiUsageLedger(IWebHostEnvironment environment)
     }
 
     private static DateTimeOffset MonthStart(DateTimeOffset now) =>
-        new(now.Year, now.Month, 1, 0, 0, 0, TimeSpan.Zero);
+        new(now.UtcDateTime.Year, now.UtcDateTime.Month, 1, 0, 0, 0, TimeSpan.Zero);
 
     public async Task<SpendReservation> ReserveAsync(
         string model, string operation, string serializedPayload, CancellationToken ct)
@@ -188,16 +221,10 @@ public sealed class ApiUsageLedger(IWebHostEnvironment environment)
                 throw new InvalidOperationException(
                     $"Estimated {operation} request reserve ${estimate:0.0000} exceeds the configured per-request ceiling ${state.SpendSettings.PerRequestCapUsd:0.00}. Raise the ceiling only if you approve the expense.");
 
-            var start = MonthStart(DateTimeOffset.UtcNow);
-            var actual = state.Items.Where(x => x.RecordedAtUtc >= start)
-                .Sum(x => x.EstimatedCostUsd ?? 0m);
-            var unknown = state.UnobservedCharges.Where(x => x.OccurredAtUtc >= start)
-                .Sum(x => x.ReserveEstimateUsd);
-            var pending = state.Reservations.Where(x => x.ReservedAtUtc >= start)
-                .Sum(x => x.EstimatedUsd);
-            if (actual + unknown + pending + estimate > state.SpendSettings.MonthlyBudgetUsd)
+            var funding = Funding(state, DateTimeOffset.UtcNow);
+            if (estimate > funding.AvailableUsd)
                 throw new InvalidOperationException(
-                    $"Archer's local monthly budget would be exceeded. Remaining reserved allowance: ${Math.Max(0, state.SpendSettings.MonthlyBudgetUsd - actual - unknown - pending):0.0000}. Increase your limit or wait for the next UTC month.");
+                    $"Paid request blocked: {funding.Status}. Remaining funded allowance: ${funding.AvailableUsd:0.0000}. Review the Business Dashboard; no request was sent.");
 
             var reservation = new BudgetReservation
             {
@@ -292,7 +319,8 @@ public sealed class ApiUsageLedger(IWebHostEnvironment environment)
         {
             var state = await LoadAsync(ct);
             state.Items.Add(entry);
-            state.Reservations.RemoveAll(x => x.Id == reservationId);
+            // An unpriced response must not release its reserved allowance.
+            if (estimated.HasValue) state.Reservations.RemoveAll(x => x.Id == reservationId);
             await SaveAsync(state, ct);
         }
         finally { _gate.Release(); }
