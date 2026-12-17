@@ -158,8 +158,13 @@
     setPreference('archer.voice.handsFree', 'yes');
     setPreference('archer.voice.wake', 'yes');
     setPreference('archer.voice.autoStandby', 'yes');
-    autoStandbyAttempted = true;
-    if (!input.value.trim() && !desktopVoice?.running) startListening();
+    autoStandbyAttempted = false;
+    if (!el('archerView').classList.contains('hidden') && !input.value.trim() && !desktopVoice?.running) {
+      autoStandbyAttempted = true;
+      startListening();
+    } else {
+      note.textContent = 'Standby is enabled. Return to Conversation to listen.';
+    }
   });
 
   async function maybeStartAutoStandby() {
@@ -935,6 +940,11 @@
     settle,
     stopSpeech,
     stopListening: endVoiceConversation,
+    returnToConversation: () => {
+      if (!autoStandbyToggle.checked) return;
+      autoStandbyAttempted = false;
+      void maybeStartAutoStandby();
+    },
     prepareSend,
     failure: message => {
       endVoiceConversation(false);
