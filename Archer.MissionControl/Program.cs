@@ -973,15 +973,18 @@ app.MapPost("/api/chat", async Task<IResult> (HttpContext context, ChatRequest r
         var operatorHandled = ConversationOperatorControls.IsRequest(message);
         var draftReviewHandled = ConversationDraftReviewStatus.IsRequest(message);
         var socialMediaHandled = ConversationSocialMedia.IsRequest(message);
+        var scheduleHandled = ResearchSchedulePolicy.IsCommand(message);
         if (request.DirectOwnerInput && LocalDevelopmentRequest(context) &&
-            (socialMediaHandled || homeLayoutHandled || operatorHandled || draftReviewHandled ||
+            (scheduleHandled || socialMediaHandled || homeLayoutHandled || operatorHandled || draftReviewHandled ||
              ConversationAssignments.LooksLikeAssignment(message) ||
              ConversationAssignments.IsStatusRequest(message) ||
              ConversationResearch.LooksLikeResearch(message) || ConversationResearchResults.IsRequest(message)))
         {
             var localAnswer = await store.UpdateAsync(state =>
             {
-                var result = socialMediaHandled
+                var result = scheduleHandled
+                    ? ResearchSchedulePolicy.Answer(state, message, DateTimeOffset.UtcNow)
+                    : socialMediaHandled
                     ? ConversationSocialMedia.Answer(state, message, ai.IsConfigured, DateTimeOffset.UtcNow)
                     : homeLayoutHandled
                     ? ConversationHomeLayout.Answer(state, message)
@@ -1053,14 +1056,17 @@ app.MapPost("/api/companion/message", async Task<IResult> (HttpContext context, 
         var operatorHandled = ConversationOperatorControls.IsRequest(message);
         var draftReviewHandled = ConversationDraftReviewStatus.IsRequest(message);
         var socialMediaHandled = ConversationSocialMedia.IsRequest(message);
-        if (socialMediaHandled || homeLayoutHandled || operatorHandled || draftReviewHandled ||
+        var scheduleHandled = ResearchSchedulePolicy.IsCommand(message);
+        if (scheduleHandled || socialMediaHandled || homeLayoutHandled || operatorHandled || draftReviewHandled ||
             ConversationAssignments.LooksLikeAssignment(message) ||
             ConversationAssignments.IsStatusRequest(message) ||
             ConversationResearch.LooksLikeResearch(message) || ConversationResearchResults.IsRequest(message))
         {
             var result = await store.UpdateAsync(s =>
             {
-                var answer = socialMediaHandled
+                var answer = scheduleHandled
+                    ? ResearchSchedulePolicy.Answer(s, message, DateTimeOffset.UtcNow)
+                    : socialMediaHandled
                     ? ConversationSocialMedia.Answer(s, message, ai.IsConfigured, DateTimeOffset.UtcNow)
                     : homeLayoutHandled
                     ? ConversationHomeLayout.Answer(s, message)
