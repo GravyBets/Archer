@@ -15,7 +15,8 @@ getent passwd archer >/dev/null || die 'Dedicated service user missing.'
 [[ -d /var/lib/archer/core && ! -L /var/lib/archer/core && "$(stat -c '%U:%G:%a' /var/lib/archer/core)" == archer:archer:700 ]] || die 'Private state directory ownership or mode incorrect.'
 [[ -d /opt/archer/core && ! -L /opt/archer/core ]] || die 'Core release missing.'
 # Inspect release ownership and modes explicitly (find expressions must print all failures).
-[[ -z "$(find /opt/archer/core \( ! -user root -o ! -group root -o -perm /022 -o ! -type d ! -type f \) -print -quit)" ]] || die 'Release contains writable, non-root-owned or special files.'
+bad_files="$(find /opt/archer/core \( ! -user root -o ! -group root -o -perm /022 -o ! -type d ! -type f \) -print -quit)"
+[[ -z "$bad_files" ]] || die 'Release contains writable, non-root-owned or special files.'
 [[ -f /opt/archer/core/Archer.MissionControl.dll && -f /opt/archer/core/SOURCE_COMMIT ]] || die 'Incomplete core release.'
 [[ "$(cat /opt/archer/core/SOURCE_COMMIT)" =~ ^[0-9a-f]{40}$ ]] || die 'Missing exact release identity.'
 envfile=/etc/archer/core.env
