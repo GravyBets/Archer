@@ -3,6 +3,7 @@ using System.Text;
 using Archer.MissionControl.Domain;
 using Archer.MissionControl.Services;
 
+ResearchScheduleChecks.Run();
 var now = DateTimeOffset.UtcNow;
 var first = new DevelopmentTask();
 var second = new DevelopmentTask();
