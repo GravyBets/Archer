@@ -112,6 +112,12 @@ public sealed class ApiUsageLedger(IWebHostEnvironment environment)
             counted, state.SpendSettings.Paused, state.Items.Any(x => !x.EstimatedCostUsd.HasValue));
     }
 
+    // Cheap conservative dispatch check only. ReserveAsync still rechecks the
+    // actual request estimate atomically; this does not grant spending authority.
+    public const decimal MinimumReservationUsd = 0.005m;
+    public async Task<bool> CanDispatchPaidWorkAsync(CancellationToken ct) =>
+        (await FundingStatusAsync(ct)).AvailableUsd >= MinimumReservationUsd;
+
     public async Task<FundingStatus> FundingStatusAsync(CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
@@ -209,7 +215,7 @@ public sealed class ApiUsageLedger(IWebHostEnvironment environment)
         var estimate = decimal.Round(
             (estimatedInput * price.Input + maxOutput * price.Output) / 1_000_000m * 1.30m +
             maxTools * 0.01m, 4, MidpointRounding.AwayFromZero);
-        estimate = Math.Max(0.005m, estimate);
+        estimate = Math.Max(MinimumReservationUsd, estimate);
 
         await _gate.WaitAsync(ct);
         try

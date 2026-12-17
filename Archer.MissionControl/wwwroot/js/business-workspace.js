@@ -128,7 +128,39 @@
     if (!el('mediaScheduleAccount').value) return;
     await write('/api/business/social/schedule',{accountId:el('mediaScheduleAccount').value,intervalHours:Number(el('mediaScheduleInterval').value),priority:el('mediaSchedulePriority').valueAsNumber});
   });
-  function render(next) { data = next || {}; renderCash(); renderDevelopment(); renderSocial(); renderSchedules(); renderMedia(); put('dailyBusinessReport',workspace().dailyReports?.[0]?.text || 'No saved daily briefing yet.'); }
+  function renderSprint() {
+    const sprint = workspace().revenueSprints?.[0];
+    const form = el('revenueSprintForm');
+    if (!sprint) { put('revenueSprintStatus','No sprint prepared.'); return; }
+    const p = (data.projects || []).find(p=>p.id===sprint.projectId);
+    const o = p?.objectives?.find(o=>o.id===sprint.objectiveId);
+    const m = (data.missions || []).find(m=>m.id===sprint.researchMissionId);
+    const start = sprint.preparedAtUtc.slice(0,10);
+    const revenues = cash().filter(e=>e.business.toLowerCase()==='geoshift' && e.kind==='Revenue' && e.date>=start && e.date<=sprint.deadline && e.date<=today());
+    put('revenueSprintStatus','Target '+sprint.deadline+' · Development: '+(o?.planningState || 'Objective missing')+
+      ' · Research: '+(m?.status || 'Mission missing')+' · Owner-recorded GeoShift revenue: '+(revenues.length?usd(sum(revenues,'Revenue')):'not recorded'));
+  }
+  const sprintDate = new Date(); sprintDate.setUTCDate(sprintDate.getUTCDate()+14);
+  el('revenueSprintDeadline').value = sprintDate.toISOString().slice(0,10);
+  el('revenueSprintForm').addEventListener('submit', async e=>{
+    e.preventDefault();
+    const deadline=el('revenueSprintDeadline').value;
+    if (!confirm('Prepare two inactive GeoShift work items for '+deadline+'? No AI call, GitHub write or money will be spent.')) return;
+    await write('/api/business/revenue-sprint',{deadline,confirm:true});
+  });
+  el('revenueSprintCheck').addEventListener('click', async ()=>{
+    const b=el('revenueSprintCheck');
+    b.disabled=true;
+    try {
+      const result=await api('/api/business/revenue-sprint/readiness');
+      const x=result.snapshot, missing=x.setup?.missing || [];
+      put('revenueSprintReadiness',(x.registered ? 'GeoShift registered. ' : 'GeoShift not registered. ')+
+        (x.workerConfigured?'Coding prerequisites configured. ':('Coding not configured. '+missing.join('; ')+'. '))+
+        'Available estimated AI allowance: '+usd(result.funding.availableUsd)+'. '+result.funding.status+'. '+result.note);
+    } catch(e){ put('revenueSprintReadiness','Readiness unavailable: '+e.message); }
+    finally { b.disabled=false; }
+  });
+  function render(next) { data = next || {}; renderCash(); renderDevelopment(); renderSocial(); renderSchedules(); renderMedia(); renderSprint(); put('dailyBusinessReport',workspace().dailyReports?.[0]?.text || 'No saved daily briefing yet.'); }
   el('researchScheduleForm').addEventListener('submit',async e => {
     e.preventDefault();
     if (await write('/api/research-schedules',{name:el('scheduleName').value,objective:el('scheduleObjective').value,intervalHours:Number(el('scheduleInterval').value),priority:el('schedulePriority').valueAsNumber})) el('researchScheduleForm').reset();

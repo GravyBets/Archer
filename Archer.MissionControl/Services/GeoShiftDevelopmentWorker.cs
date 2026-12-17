@@ -7,7 +7,7 @@ namespace Archer.MissionControl.Services;
 /// Restart interrupts ambiguous writes; safe work resumes only if explicitly authorized.</summary>
 public sealed class ProjectDevelopmentWorker(
     JsonFileStore store, GitHubRepositoryReader reader, ArcherAiService ai,
-    GitHubDraftPrPublisher publisher, ProjectCiVerifier ci, ProjectSandboxRunner sandbox,
+    GitHubDraftPrPublisher publisher, ProjectCiVerifier ci, ProjectSandboxRunner sandbox, ApiUsageLedger usage,
     ILogger<ProjectDevelopmentWorker> logger) : BackgroundService
 {
     public static bool Enabled => Environment.GetEnvironmentVariable("ARCHER_PROJECT_AUTONOMY_ENABLED") == "true";
@@ -112,7 +112,14 @@ public sealed class ProjectDevelopmentWorker(
                 return true;
             }, ct);
         var active = await store.ReadAsync(s => ProjectPolicy.Select(s, now), ct);
-        if (active is null) { if (!await ReassessAsync(ct)) await PlanDelegatedAsync(ct); return; }
+        if (active is null)
+        {
+            var canSpend = await usage.CanDispatchPaidWorkAsync(ct);
+            // Still reconcile completed work and expire delegations without
+            // consuming a paid planning cycle while the owner budget is blocked.
+            if (!await ReassessAsync(ct, canSpend) && canSpend) await PlanDelegatedAsync(ct);
+            return;
+        }
         var project = await store.ReadAsync(s => s.Projects.SingleOrDefault(p => p.Id == active.ProjectId), ct);
         if (project is null || !CanArm(project)) { await PauseAsync(active.Id, ct); return; }
         var repositoryUrl = "https://github.com/" + project.Repository;
@@ -224,6 +231,7 @@ public sealed class ProjectDevelopmentWorker(
         }
         if (task.Status is not ("Queued" or "Repair queued") || active.AttemptsRemaining <= 0)
         { await BlockAsync(active.Id, task.Id, "No authorized attempts or unsafe task state.", ct); return; }
+        if (!await usage.CanDispatchPaidWorkAsync(ct)) return; // wait within existing authorization; do not claim an attempt
         if (!await ci.ReadyAsync(project, ct))
         { await BlockAsync(active.Id, task.Id, "Independent project CI must be active.", ct); return; }
 
@@ -388,7 +396,7 @@ public sealed class ProjectDevelopmentWorker(
         }
     }
 
-    private async Task<bool> ReassessAsync(CancellationToken ct)
+    private async Task<bool> ReassessAsync(CancellationToken ct, bool canSpend)
     {
         if (!await store.ReadAsync(s => s.Projects.Any(p => p.Objectives.Any(o => o.Continuous &&
             o.PlanningState is ("Batch created" or "Reassessment queued"))), ct)) return false;
@@ -405,6 +413,7 @@ public sealed class ProjectDevelopmentWorker(
                 if (o.PlanningState == "Reassessment queued" && (b is null || !ContinuousObjectivePolicy.CanContinue(p, o, b, now)))
                     ContinuousObjectivePolicy.Stop(o, "Blocked", "Reassessment authorization or recorded workspace is no longer valid.");
             }
+            if (!canSpend) return (Project: (ManagedProject?)null, Objective: (ProjectObjective?)null, Batch: (DevelopmentBatch?)null);
             foreach (var p in s.Projects.OrderByDescending(p => p.Priority))
             {
                 if (!CanArm(p) || ProjectPolicy.AttemptsToday(s, p.Id, now) >= p.DailyAttemptLimit) continue;

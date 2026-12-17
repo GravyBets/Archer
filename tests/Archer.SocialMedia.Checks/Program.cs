@@ -180,8 +180,10 @@ try
     var afterRestart = new ApiUsageLedger(env);
     var durable = await afterRestart.FundingStatusAsync(CancellationToken.None);
     Check(durable.CountedUsd == 0.01m && durable.AvailableUsd == 0, "ambiguous charge and in-flight reserves survive restart");
+    Check(!await afterRestart.CanDispatchPaidWorkAsync(CancellationToken.None), "exhausted allowance prevents worker dispatch");
     await afterRestart.ConfirmFundingAsync(new(currentMonth, 0, 0, 0.02m, 0, true), CancellationToken.None);
     Check((await afterRestart.FundingStatusAsync(CancellationToken.None)).AvailableUsd == 0.01m, "explicit owner extension increases remaining allowance only");
+    Check(await afterRestart.CanDispatchPaidWorkAsync(CancellationToken.None), "explicit extension makes dispatch eligible, still subject to real reservation");
 }
 finally
 {
@@ -189,3 +191,57 @@ finally
     if (Directory.Exists(tempData)) Directory.Delete(tempData, true);
 }
 Console.WriteLine("All owner-controlled operations regression checks passed.");
+
+var sprintState = new ArcherState();
+var sprintDeadline = now.AddDays(14).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+Reject(() => FirstRevenueSprintPolicy.Prepare(sprintState, new(sprintDeadline, false), now), "first-sale preparation requires explicit confirmation");
+Check(sprintState.Projects.Count == 0 && sprintState.Missions.Count == 0, "rejected sprint is inert");
+var sprintPlan = FirstRevenueSprintPolicy.Prepare(sprintState, new(sprintDeadline, true), now);
+var sprintProject = sprintState.Projects.Single();
+var sprintObjective = sprintProject.Objectives.Single();
+var sprintMission = sprintState.Missions.Single();
+Check(sprintProject.Repository == GeoShiftConversationSetup.Repository && sprintProject.CumulativeWorkspaces &&
+    !sprintProject.AllowNewSourceFiles && sprintProject.RegressionTestRoots.Count == 0,
+    "first-sale preset registers exact existing conservative project profile");
+Check(sprintPlan.ProjectId == sprintProject.Id && sprintPlan.ObjectiveId == sprintObjective.Id &&
+    sprintPlan.ResearchMissionId == sprintMission.Id && sprintObjective.Description.Length <= 1000 &&
+    sprintObjective.DelegatedUntilUtc is null && sprintObjective.PlanningState == "Not delegated",
+    "coding objective prepared without authority");
+Check(!sprintMission.AutoRunEnabled && sprintMission.AutoRunTasksRemaining == 0 && sprintMission.Tasks.Count == 2 &&
+    sprintMission.Tasks.All(t => t.Status == "Pending"), "market research queued but not armed");
+Check(FirstRevenueSprintPolicy.Prepare(sprintState,new(sprintDeadline,true),now) == sprintPlan &&
+    sprintState.Projects.Count == 1 && sprintProject.Objectives.Count == 1 && sprintState.Missions.Count == 1,
+    "repeat first-sale preparation is idempotent");
+Reject(() => FirstRevenueSprintPolicy.Prepare(sprintState,new(now.AddDays(13).ToString("yyyy-MM-dd"),true),now),
+    "overlapping revenue sprint rejected");
+Check(FirstRevenueSprintPolicy.RecordedRevenue(sprintState, sprintPlan, now) is null, "missing receipts remain unknown");
+BusinessWorkspacePolicy.AddCash(sprintState,new("2026-12-17","GeoShift","Revenue",1m,"Synthetic receipt"));
+BusinessWorkspacePolicy.AddCash(sprintState,new("2026-12-18","GeoShift","Revenue",100m,"Synthetic future entry"));
+BusinessWorkspacePolicy.AddCash(sprintState,new("2026-12-17","Other","Revenue",500m,"Synthetic unrelated receipt"));
+Check(FirstRevenueSprintPolicy.RecordedRevenue(sprintState,sprintPlan,now) == 1m, "only dated GeoShift cash receipts counted");
+var existingSprintState = new ArcherState();
+var existingProfile = ProjectPolicy.Register(GeoShiftConversationSetup.Profile());
+existingProfile.Paused = true;
+existingProfile.AllowNewSourceFiles = true;
+existingProfile.DailyAttemptLimit = 2;
+existingSprintState.Projects.Add(existingProfile);
+FirstRevenueSprintPolicy.Prepare(existingSprintState,new(sprintDeadline,true),now);
+Check(existingSprintState.Projects.Single() == existingProfile && existingProfile.Paused &&
+    existingProfile.AllowNewSourceFiles && existingProfile.DailyAttemptLimit == 2,
+    "existing owner project policy preserved exactly");
+var conflictSprintState = new ArcherState();
+conflictSprintState.Projects.Add(new ManagedProject { Name = "GeoShift", Repository = "other/other" });
+Reject(() => FirstRevenueSprintPolicy.Prepare(conflictSprintState,new(sprintDeadline,true),now), "conflicting project rejected");
+Check(conflictSprintState.Missions.Count == 0 && conflictSprintState.BusinessWorkspace.RevenueSprints.Count == 0, "conflict creates no work");
+
+var heldState = new ArcherState();
+var heldSchedule = ResearchSchedulePolicy.Create(heldState,new("funding hold","Research public customer demand",24,3));
+ResearchSchedulePolicy.Arm(heldState, heldSchedule, new(true,2,2,true),now);
+Check(!ResearchSchedulePolicy.NeedsTick(heldState,now,allowDispatch:false), "no idle schedule dispatch while budget blocked");
+ResearchSchedulePolicy.Tick(heldState,now,allowDispatch:false);
+Check(heldState.Missions.Count == 0 && heldSchedule.RunsRemaining == 2, "budget hold does not consume queued research attempt");
+ResearchSchedulePolicy.Tick(heldState,now,allowDispatch:true);
+Check(heldState.Missions.Count == 1 && heldSchedule.RunsRemaining == 1, "funding restored resumes only authorized work");
+ResearchSchedulePolicy.Tick(heldState,now.AddDays(3),allowDispatch:false);
+Check(!heldSchedule.Enabled && heldSchedule.RunsRemaining == 0, "authorization still expires while budget blocked");
+Console.WriteLine("PASS: first-sale handoff and funding-held scheduler");

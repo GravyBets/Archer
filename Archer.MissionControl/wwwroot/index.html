@@ -90,6 +90,21 @@
             <button type="button" class="presence-metric" data-go-view="attention"><span class="metric-caption">NEEDS ATTENTION</span><strong id="presenceAttentionCount">0</strong><small>Failed mission tasks</small></button>
           </div>
 
+          <section class="panel workspace-panel"><div class="panel-header"><div><h2>First-dollar sprint</h2><p>Hand off the first-sale objective to Archer; preparation never spends or starts work.</p></div><button class="button secondary" id="revenueSprintCheck" type="button">Check local readiness</button></div>
+            <div class="workspace-body">
+              <p id="revenueSprintStatus">No sprint prepared.</p>
+              <form id="revenueSprintForm" class="workspace-form">
+                <label>First sale target (UTC)<input type="date" id="revenueSprintDeadline" required /></label>
+                <button class="button primary" type="submit">Prepare GeoShift handoff</button>
+              </form>
+              <div class="workspace-tools">
+                <button type="button" class="button secondary" data-go-view="developer">Review coding objective</button>
+                <button type="button" class="button secondary" data-go-view="missions">Review market research mission</button>
+              </div>
+              <p id="revenueSprintReadiness" role="status">Check local setup, scoped access and remaining allowance before delegation.</p>
+              <p class="workspace-help">Owner-confirmed revenue is a cash record, not proof of a settled third-party payment. Separate coding and research authorizations required. No customer contact, merge, deployment or purchase.</p>
+            </div>
+          </section>
           <section class="panel workspace-panel"><div class="panel-header"><div><h2>Daily briefing</h2><p>Latest saved local operations report; generated without an AI request.</p></div></div><div class="workspace-body"><pre id="dailyBusinessReport" class="report-text">No saved daily briefing yet.</pre></div></section>
           <section class="panel workspace-panel"><div class="panel-header"><div><h2>Business breakdown</h2><p>Actual owner-entered cash records, not platform estimates</p></div></div><div class="workspace-body"><div class="workspace-table"><table><thead><tr><th>Business</th><th>Revenue</th><th>Expenses</th><th>Net cash</th></tr></thead><tbody id="businessBreakdown"></tbody></table></div></div></section>
           <section class="panel workspace-panel"><div class="panel-header"><div><h2>Cash records</h2><p>No payment accounts connected. Enter actual receipts and invoices; never enter bank credentials.</p></div></div><div class="workspace-body">

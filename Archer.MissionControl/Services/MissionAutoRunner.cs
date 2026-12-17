@@ -9,6 +9,7 @@ namespace Archer.MissionControl.Services;
 public sealed class MissionAutoRunner(
     JsonFileStore store,
     ArcherAiService ai,
+    ApiUsageLedger usage,
     ILogger<MissionAutoRunner> logger) : BackgroundService
 {
     private sealed record Claim(Guid MissionId, Guid TaskId, Mission Mission, MissionTask Task);
@@ -30,10 +31,13 @@ public sealed class MissionAutoRunner(
     {
         var enabled = await store.ReadAsync(state => state.Missions.Any(m => m.AutoRunEnabled) || ResearchSchedulePolicy.NeedsTick(state, DateTimeOffset.UtcNow), ct);
         if (!enabled) return; // Avoid writing state when idle.
+        var canSpend = await usage.CanDispatchPaidWorkAsync(ct);
+        if (!canSpend && !await store.ReadAsync(s => ResearchSchedulePolicy.NeedsTick(s, DateTimeOffset.UtcNow, allowDispatch: false), ct)) return;
 
         var claim = await store.UpdateAsync<Claim?>(state =>
         {
-            ResearchSchedulePolicy.Tick(state, DateTimeOffset.UtcNow);
+            ResearchSchedulePolicy.Tick(state, DateTimeOffset.UtcNow, allowDispatch: canSpend);
+            if (!canSpend) return null;
             foreach (var mission in state.Missions.Where(m => m.AutoRunEnabled))
             {
                 if (!ResearchSchedulePolicy.CanClaim(state, mission, DateTimeOffset.UtcNow) ||
@@ -90,7 +94,9 @@ public sealed class MissionAutoRunner(
                 mission.UpdatedAtUtc = DateTimeOffset.UtcNow;
                 var schedule = state.ResearchSchedules.FirstOrDefault(s => s.Id == mission.ResearchScheduleId);
                 if (schedule is { Enabled: true }) schedule.Status = "Waiting for next run";
-                ResearchSchedulePolicy.Tick(state, DateTimeOffset.UtcNow);
+                // Let the next funded scheduler tick prepare another run, rather
+                // than reserving a schedule attempt before checking fresh costs.
+                ResearchSchedulePolicy.Tick(state, DateTimeOffset.UtcNow, allowDispatch: false);
                 Record(state, mission.Id, $"Automatic task completed: {task.Title}", "Success");
                 return true;
             }, CancellationToken.None);
