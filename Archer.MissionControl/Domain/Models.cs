@@ -2,6 +2,7 @@ namespace Archer.MissionControl.Domain;
 
 public sealed class ArcherState
 {
+    public Archer.MissionControl.Services.BusinessWorkspace BusinessWorkspace { get; set; } = new();
     public List<Mission> Missions { get; set; } = [];
     public List<ActivityEntry> Activity { get; set; } = [];
     public List<ConversationEntry> Conversation { get; set; } = [];
