@@ -36,3 +36,26 @@ For integration testing, back up existing Data, use an isolated ARCHER_DATA_DIR,
 6. Owner-only remote operations with secure authentication, backups, monitoring, durable storage and least-privilege credentials. Do not expose the current loopback Mission Control port to the Internet.
 
 No social account is created, connected or posted to in phase one. No recurring work is enabled. Do not place tokens, private account details or state data in GitHub.
+
+
+## Owner workspace update
+
+Conversation retains the orb, chat and immediate voice session controls. Business Dashboard contains monthly USD cash records, revenue/expenses/net cash by recorded business, the existing AI cost view and global AI spending safeguards. No revenue is inferred from missing data. AI estimates are separate from actual invoices, and no MRR, tax or profit accounting is implied.
+
+Development contains the existing project status, active assignments, latest verified draft review and history plus owner-editable pricing model, price, project priority and coding attempt limit. Pricing is a planning field, not a live checkout integration. Updating project policy does not arm a new assignment or cancel an in-flight attempt.
+
+Social Media contains account plans (brand, platform, handle, niche, allocated monthly budget), an overall monthly planning budget and the existing launch mission reports. Account allocation totals are checked server-side. There are no provider credentials, posting permissions or live external spending enforcement. The research mission takes a snapshot of saved plans at preparation time. Existing research missions retain their original objectives.
+
+Settings contains voice preferences, optional mobile/presence tools and display selection. The browser must grant window-management permission to enumerate displays. Select a display, then click a Show link button in a reply, say/type "open https://example.com on my other monitor", or say "show that on my other monitor" when the last assistant response has exactly one supported link. Browser window placement is best effort and popups may be blocked (particularly from hands-free speech). No webpage is automatically opened from untrusted model content. No OS-native multi-monitor automation is included; a later authenticated local desktop display client is required for reliable hands-free presentation even when Archer runs on a remote server.
+
+Business planning records and cash totals are included in ordinary AI conversation context; individual receipt notes and account handles are omitted. Do not store secrets in the fields. The existing local JSON store persists the new workspace and defaults older state to empty business records.
+
+### Additional validation
+
+- Build the application and run the regression check executable described above.
+- Verify all ten navigation tabs work and older mission/chat state remains present.
+- Test adding/removing cash records, selecting different months, editing registered project pricing/workload, adding/editing/removing a social account plan, rejection of a total allocation beyond the budget, and restart persistence.
+- Verify global API safeguards remain editable from Business Dashboard; check the existing project worker respects changed workload limits.
+- On Windows with two or more monitors, verify permission-denied and popup-blocked fallback, select a secondary display, open an explicitly requested HTTPS page and check that chat remains on the primary display.
+- Verify microphone does not start while adjusting settings and that existing opt-in standby can resume when returning to Conversation.
+- No platform or payment accounts are connected by this change.
