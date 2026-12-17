@@ -62,3 +62,25 @@ From the reviewed repository checkout, double-click `tools/Archer-PreviewMerge.c
 With Archer stopped, an advanced opt-in run `dotnet run --project Archer.StateMerge/Archer.StateMerge.csproj --configuration Release -- --prepare` creates a **new** local `Archer-Merge-Review` folder on the Desktop. It refuses to overwrite an existing folder, and creates `archer-state.json` containing the Visual Studio project's state plus up to 100 newest unique conversation entries; a separate `conversation-archive.json` contains every distinct historical conversation entry. It deliberately **does not merge** differing missions, projects, coding batches, credentials, usage or approvals. The full original states remain untouched and separately backed up. This review folder is sensitive, unencrypted data: never upload it to GitHub, this chat, email, or a third-party service. Do not install the proposed file until its counts and source provenance have been checked.
 
 This is an offline migration preparation tool only: no background paid operations, no server changes, no automatic deployment and no claim that all divergent mission details are safely merged.
+
+
+## DigitalOcean first boot: core-only cold acceptance
+
+For the initial Ubuntu 24.04 x64 Droplet (2 vCPU, 4 GB RAM, 80 GB SSD), use SSH key authentication from the owner's personal computer. Do not configure access from an employer device or bypass its network policies. Provision only after selecting a reviewed release with successful CI. Apply Ubuntu security updates and install the supported ASP.NET Core 10 runtime following Microsoft's Ubuntu instructions (https://learn.microsoft.com/dotnet/core/install/linux-ubuntu-install). Both .NET shared runtimes must be 10.0.16 or a later 10.0 security patch; the December 8 advisory GHSA-jhxf-6qff-p2jg affects earlier releases. The gateway package references explicitly pin the patched cryptography dependency. Recheck current package and runtime security advisories before going live.
+
+Use the official GitHub staging artifact from a reviewed protected-main workflow, verify its checksum and source commit as above, and extract into a fresh private directory. Use these scripts from the same reviewed source checkout (not a different branch or untrusted generated draft). On the new personal server, with the extracted release directory containing SOURCE_COMMIT and core/:
+
+```bash
+sudo bash deploy/linux/stage-core.sh /path/to/extracted-release EXACT_REVIEWED_COMMIT_SHA
+sudo bash deploy/linux/core-readiness.sh --prepared
+sudo systemctl enable --now archer-core.service
+sudo bash deploy/linux/core-readiness.sh --live
+```
+
+Replace both placeholders. Stop on any failure. The staging script refuses existing core directories, service identities and configuration, installs only the core into root-owned code and an empty 0700 state directory, installs the blank root-only configuration template, and reloads systemd without starting it. It does not extract archives, install software dependencies, provision infrastructure, overwrite existing state or configure a firewall. Partial installs require manual review; do not delete existing data to rerun.
+
+The core service starts at boot and restarts on process failure. The cold check verifies blank credentials, exact service template, absence of overrides, patched runtimes, code/state permissions, loopback-only listener and local health. It deliberately does not require the private gateway, phone enrollment or restic credentials yet; these must pass the separate full preflight before production. Cold acceptance is for a fresh empty state only, never a restored owner state. From the personal Windows PC, use a key-authenticated SSH tunnel with local port 5087, or an unused port if needed (note that the current local-owner Origin guard expects port 5087 for privileged writes). Stop any competing local Archer before using port 5087. Never expose the core port or share the tunnel.
+
+Before enabling AI credentials, verify reboot recovery, firewall rules and an encrypted backup/restore with synthetic state. For migration, stop both source and destination, confirm active Windows data and all in-flight work, retain independent encrypted copies of both state folders, and disarm existing recurring research and development authorizations before copying. Do not start restored state until explicitly reviewing all saved authorization and spending records. The cold readiness command is intentionally not a live-production gate after credentials are added. Only after these checks, configure provider keys and private phone access, run the full preflight, and separately authorize scheduled work.
+
+The first-install and readiness shell scripts are covered by syntax and static contract checks. Their actual systemd/SSH behavior requires testing on the provisioned personal server. No managed database is required for the initial single-process test; persistent JSON state remains single-writer and is not a production HA database.
