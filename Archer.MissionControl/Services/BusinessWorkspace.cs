@@ -2,19 +2,6 @@ using Archer.MissionControl.Domain;
 
 namespace Archer.MissionControl.Services;
 
-// Owner-managed USD cash records and business rules. No external billing or
-// publishing authority is granted by saving a planning value.
-public sealed class BusinessWorkspace
-{
-    public List<BusinessCashEntry> CashEntries { get; set; } = [];
-    public List<DevelopmentCommercialRule> DevelopmentRules { get; set; } = [];
-    public List<SocialAccountPlan> SocialAccounts { get; set; } = [];
-    public decimal SocialMonthlyBudgetUsd { get; set; }
-}
-
-public sealed record BusinessCashEntry(Guid Id, string Date, string Business, string Kind, decimal AmountUsd, string Note);
-public sealed record DevelopmentCommercialRule(Guid ProjectId, string PricingModel, decimal PriceUsd);
-public sealed record SocialAccountPlan(Guid Id, string Brand, string Platform, string Handle, string Niche, decimal MonthlyBudgetUsd);
 public sealed record CashEntryRequest(string? Date, string? Business, string? Kind, decimal AmountUsd, string? Note);
 public sealed record DevelopmentRuleRequest(Guid ProjectId, string? PricingModel, decimal PriceUsd, int Priority, int DailyAttemptLimit);
 public sealed record SocialAccountRequest(Guid? Id, string? Brand, string? Platform, string? Handle, string? Niche, decimal MonthlyBudgetUsd);
