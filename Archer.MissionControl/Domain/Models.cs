@@ -4,6 +4,7 @@ public sealed class ArcherState
 {
     public BusinessWorkspace BusinessWorkspace { get; set; } = new();
     public List<Mission> Missions { get; set; } = [];
+    public List<ResearchSchedule> ResearchSchedules { get; set; } = [];
     public List<ActivityEntry> Activity { get; set; } = [];
     public List<ConversationEntry> Conversation { get; set; } = [];
     // Owner-chosen, reversible home presentation. No code or microphone permissions.
@@ -39,8 +40,25 @@ public sealed record BusinessCashEntry(Guid Id, string Date, string Business, st
 public sealed record DevelopmentCommercialRule(Guid ProjectId, string PricingModel, decimal PriceUsd);
 public sealed record SocialAccountPlan(Guid Id, string Brand, string Platform, string Handle, string Niche, decimal MonthlyBudgetUsd);
 
+public sealed class ResearchSchedule
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = "";
+    public string Objective { get; set; } = "";
+    public int IntervalHours { get; set; } = 24;
+    public int Priority { get; set; } = 3;
+    public bool Enabled { get; set; }
+    public bool ResumeAfterRestart { get; set; }
+    public int RunsRemaining { get; set; }
+    public DateTimeOffset? AuthorizedUntilUtc { get; set; }
+    public DateTimeOffset? NextDueUtc { get; set; }
+    public Guid? LastMissionId { get; set; }
+    public string Status { get; set; } = "Not authorized";
+}
+
 public sealed class Mission
 {
+    public Guid? ResearchScheduleId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Title { get; set; } = "";
     public string Objective { get; set; } = "";
