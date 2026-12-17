@@ -71,7 +71,8 @@ public static class ResearchSchedulePolicy
             mission.Tasks[0].Kind == "research" && mission.Tasks[0].Status == "Pending";
     }
 
-    private static bool HasValidAccount(ArcherState state, ResearchSchedule schedule) => MediaProductionPolicy.HasAccount(state, schedule);
+    private static bool HasValidAccount(ArcherState state, ResearchSchedule schedule) =>
+        schedule.SocialAccountId is null || state.BusinessWorkspace.SocialAccounts.Any(a => a.Id == schedule.SocialAccountId);
 
     public static bool NeedsTick(ArcherState state, DateTimeOffset now) =>
         state.ResearchSchedules.Any(s =>
