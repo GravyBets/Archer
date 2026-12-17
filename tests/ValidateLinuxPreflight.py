@@ -68,3 +68,60 @@ assert "127.0.0.1:5087" in cold_text and "*:5087|*:5094)" in cold_text
 assert "DropInPaths" in cold_text and "AI must remain unconfigured" in cold_text
 assert "systemctl daemon-reload" not in cold_text and "useradd --system" not in cold_text
 print("PASS: first-install and cold readiness scripts syntax and static contracts")
+
+# Test the actual read-only activation helpers against synthetic files, never
+# a live root service or private state. No keys, subprocess side effects or network.
+import os
+import runpy
+import tempfile
+activation = root / "deploy/linux/geoshift-activation-readiness.py"
+helpers = runpy.run_path(str(activation))
+parse = helpers["read_plain_env"]
+check_env = helpers["environment_issues"]
+check_state = helpers["armed_state_issues"]
+prefix = helpers["PREFIX"]
+example = parse((root / "deploy/linux/core-geoshift.env.example").read_text())
+assert prefix == "ARCHER_REPO_A3E179E46791E16E"
+assert prefix + "_READ_TOKEN" in example and prefix + "_WRITE_TOKEN" in example
+assert example["ARCHER_PROJECT_AUTONOMY_ENABLED"] == "false"
+assert check_env(example), "blank template should not pass activation"
+ready = dict(example, OPENAI_API_KEY="synthetic-ai", ARCHER_PROJECT_AUTONOMY_ENABLED="true", ARCHER_CODING_ENABLED="true")
+ready[prefix + "_READ_TOKEN"] = "synthetic-read"
+ready[prefix + "_WRITE_TOKEN"] = "synthetic-write"
+assert not check_env(ready)
+assert check_env(dict(ready, ARCHER_GITHUB_WRITE_REPOS="GravyBets/GeoShift,GravyBets/Archer"))
+assert check_env(dict(ready, ARCHER_GITHUB_WRITE_TOKEN="synthetic-global"))
+assert check_env(dict(ready, ARCHER_SELF_PROJECT_ENABLED="true"))
+for text in ("KEY=1\nKEY=2", "KEY=\"quoted\"", "KEY=one two"):
+    try:
+        parse(text)
+        raise AssertionError("Ambiguous environment accepted")
+    except ValueError:
+        pass
+assert not check_state({})
+for fixture in (
+    {"missions":[{"autorunenabled": True}]},
+    {"researchschedules":[{"enabled": True}]},
+    {"developmentbatches":[{"armed": True}]},
+    {"projects":[{"objectives":[{"planningstate":"Delegated"}]}]},
+    {"communicationpreferences":{"dailysmsenabled":True}},
+):
+    assert check_state(fixture), "Saved active permission must not pass stopped-core activation"
+assert not check_state({"missions":[{"status":"Completed","autorunenabled":False}],
+                        "developmentbatches":[{"armed":False,"tasks":[{"status":"Verified"}]}]})
+with tempfile.TemporaryDirectory() as temp:
+    item = Path(temp) / "fixture.json"
+    item.write_text('{"Missions":[{"AutoRunEnabled":true}]}')
+    item.chmod(0o600)
+    parsed = helpers["json_object_at"](item, os.getuid(), os.getgid())
+    assert check_state(parsed), "Case-insensitive state parsing must detect active work"
+    item.chmod(0o644)
+    try:
+        helpers["json_object_at"](item, os.getuid(), os.getgid())
+        raise AssertionError("Insecure state file accepted")
+    except ValueError:
+        pass
+workflow = (root/".github/workflows/archer-linux-staging.yml").read_text()
+for script_name in ("stage-core.sh","core-readiness.sh","geoshift-activation-readiness.py"):
+    assert "deploy/linux/" + script_name in workflow
+print("PASS: stopped-core activation fixtures, exact GeoShift scopes, private state and bundled cold scripts")

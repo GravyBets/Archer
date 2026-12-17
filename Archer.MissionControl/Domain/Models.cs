@@ -35,9 +35,13 @@ public sealed class BusinessWorkspace
     public List<SocialAccountPlan> SocialAccounts { get; set; } = [];
     public List<MediaDraftReview> MediaReviews { get; set; } = [];
     public List<DailyBusinessReport> DailyReports { get; set; } = [];
+    public List<RevenueSprintPlan> RevenueSprints { get; set; } = [];
     public List<string> BudgetAlertKeys { get; set; } = [];
     public decimal SocialMonthlyBudgetUsd { get; set; }
 }
+
+public sealed record RevenueSprintPlan(string Deadline, DateTimeOffset PreparedAtUtc, Guid ProjectId,
+    Guid ObjectiveId, Guid ResearchMissionId);
 
 public sealed record BusinessCashEntry(Guid Id, string Date, string Business, string Kind, decimal AmountUsd, string Note);
 public sealed record DevelopmentCommercialRule(Guid ProjectId, string PricingModel, decimal PriceUsd);

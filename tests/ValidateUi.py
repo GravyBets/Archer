@@ -159,6 +159,10 @@ assert "projectId: p.id" in DEVELOPMENT_JS
 assert "window.confirm(" in DEVELOPMENT_JS
 assert "textContent" in DEVELOPMENT_JS and "innerHTML" not in DEVELOPMENT_JS
 assert "/api/spending" in SPEND_JS
+assert '/api/spending/funding' in SPEND_JS
+for field in ("fundingOverallCeiling", "overallCostStatus"):
+    assert field in page.ids and field in SPEND_JS
+assert "overallCostCeilingUsd" in SPEND_JS and "overallCommittedUsd" in SPEND_JS and "overallRemainingUsd" in SPEND_JS
 assert "/api/presence" in OPERATOR_JS
 assert "/api/operations" in OPERATOR_JS
 assert "/api/briefing" in OPERATOR_JS

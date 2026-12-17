@@ -74,7 +74,7 @@ public static class ResearchSchedulePolicy
     private static bool HasValidAccount(ArcherState state, ResearchSchedule schedule) =>
         schedule.SocialAccountId is null || state.BusinessWorkspace.SocialAccounts.Any(a => a.Id == schedule.SocialAccountId);
 
-    public static bool NeedsTick(ArcherState state, DateTimeOffset now) =>
+    public static bool NeedsTick(ArcherState state, DateTimeOffset now, bool allowDispatch = true) =>
         state.ResearchSchedules.Any(s =>
         {
             if (!s.Enabled) return false;
@@ -85,11 +85,11 @@ public static class ResearchSchedulePolicy
             if (last is not null && (last.Status is "Paused" or "Archived" ||
                 last.Tasks.Any(t => t.Status == "Failed") || (last.Status == "Ready" && !last.AutoRunEnabled))) return true;
             return (last is null || last.Status == "Completed") &&
-                (s.RunsRemaining <= 0 || s.NextDueUtc <= now);
+                (s.RunsRemaining <= 0 || (allowDispatch && s.NextDueUtc <= now));
         });
 
     // Called under the same store lock as the existing mission claim.
-    public static void Tick(ArcherState state, DateTimeOffset now)
+    public static void Tick(ArcherState state, DateTimeOffset now, bool allowDispatch = true)
     {
         foreach (var schedule in state.ResearchSchedules.Where(s => s.Enabled).ToArray())
         {
@@ -106,6 +106,7 @@ public static class ResearchSchedulePolicy
             if (schedule.RunsRemaining <= 0)
             { Pause(state, schedule, "Authorized attempts exhausted", now); }
         }
+        if (!allowDispatch) return; // keep expiry/recovery checks, defer new attempts until funding is available
         // At most one queued scheduled task globally, even after prolonged downtime.
         if (state.Missions.Any(m => m.ResearchScheduleId != null && (m.AutoRunEnabled || m.Status == "Running"))) return;
         var due = state.ResearchSchedules.Where(s => s.Enabled && s.RunsRemaining > 0 && s.NextDueUtc <= now &&

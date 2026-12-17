@@ -21,21 +21,48 @@ public static class BusinessOperationsPolicy
             f.EffectiveCapUsd.ToString("0.0000", CultureInfo.InvariantCulture) + ":" + band;
     }
 
+    public static string? OverallBudgetBand(FundingStatus f)
+    {
+        if (f.OverallCostCeilingUsd is not { } cap || f.OverallCommittedUsd is not { } committed) return null;
+        if (committed >= cap) return "blocked";
+        return committed >= cap * 0.8m ? "near" : null;
+    }
+
+    public static string? OverallAlertKey(FundingStatus f)
+    {
+        var band = OverallBudgetBand(f);
+        return band is null ? null : "budget:" + f.Month + ":overall:" +
+            f.OverallCostCeilingUsd!.Value.ToString("0.00", CultureInfo.InvariantCulture) + ":" + band;
+    }
+
+    public static bool HasNewBudgetAlert(ArcherState state, FundingStatus f) =>
+        new[] { AlertKey(f), OverallAlertKey(f) }.Any(key =>
+            key is not null && !state.BusinessWorkspace.BudgetAlertKeys.Contains(key));
+
     public static bool RecordBudgetAlert(ArcherState state, FundingStatus f, DateTimeOffset now)
     {
-        var key = AlertKey(f);
-        if (key is null || state.BusinessWorkspace.BudgetAlertKeys.Contains(key)) return false;
-        var blocked = BudgetBand(f) == "blocked";
-        state.BusinessWorkspace.BudgetAlertKeys.Add(key);
-        // Alerts remain deduplicated even if their inbox copies are pruned.
-        state.BusinessWorkspace.BudgetAlertKeys.RemoveAll(x => !x.StartsWith("budget:" + f.Month + ":", StringComparison.Ordinal));
-        state.Notifications.Add(new OperatorNotification
+        bool changed = false;
+        void Add(string? key, string title, string summary)
         {
-            Category = "Finance", Priority = "Attention", SourceKey = key,
-            Title = blocked ? "Archer paid work blocked by spending safeguards" : "Archer has used at least 80% of the spending allowance",
-            Summary = $"Counted or reserved ${f.CountedUsd:0.00} of ${f.EffectiveCapUsd:0.00}; remaining ${f.AvailableUsd:0.00}. {f.Status}. Review your Business Dashboard. Only you can extend the limit.",
-            OccurredAtUtc = now
-        });
+            if (key is null || state.BusinessWorkspace.BudgetAlertKeys.Contains(key)) return;
+            state.BusinessWorkspace.BudgetAlertKeys.Add(key);
+            state.Notifications.Add(new OperatorNotification
+            {
+                Category = "Finance", Priority = "Attention", SourceKey = key,
+                Title = title, Summary = summary, OccurredAtUtc = now
+            });
+            changed = true;
+        }
+        Add(AlertKey(f),
+            BudgetBand(f) == "blocked" ? "Archer paid work blocked by spending safeguards" : "Archer has used at least 80% of the AI spending allowance",
+            $"Counted or reserved ${f.CountedUsd:0.00} of ${f.EffectiveCapUsd:0.00}; remaining ${f.AvailableUsd:0.00}. {f.Status}. Review your Business Dashboard. Only you can extend the limit.");
+        Add(OverallAlertKey(f),
+            OverallBudgetBand(f) == "blocked" ? "Overall cost ceiling reached" : "At least 80% of the overall cost ceiling is committed",
+            $"Owner-reported non-AI commitments plus estimated/reserved AI usage: ${f.OverallCommittedUsd:0.00} of ${f.OverallCostCeilingUsd:0.00}. Remaining overall headroom ${f.OverallRemainingUsd:0.00}. No limit was increased. Review bills and commitments; this is not a live provider balance.");
+        if (!changed) return false;
+        // Alerts remain deduplicated even if inbox copies are pruned. Both
+        // independent bands share the same UTC-month prefix.
+        state.BusinessWorkspace.BudgetAlertKeys.RemoveAll(x => !x.StartsWith("budget:" + f.Month + ":", StringComparison.Ordinal));
         state.Notifications = state.Notifications.OrderByDescending(n => n.OccurredAtUtc).Take(200).ToList();
         return true;
     }
@@ -80,8 +107,7 @@ public sealed class BusinessOperationsWorker(JsonFileStore store, ApiUsageLedger
             try
             {
                 var funding = await usage.FundingStatusAsync(ct);
-                var key = BusinessOperationsPolicy.AlertKey(funding);
-                if (key is not null && await store.ReadAsync(s => !s.BusinessWorkspace.BudgetAlertKeys.Contains(key), ct))
+                if (await store.ReadAsync(s => BusinessOperationsPolicy.HasNewBudgetAlert(s, funding), ct))
                     await store.UpdateAsync(s => BusinessOperationsPolicy.RecordBudgetAlert(s, funding, DateTimeOffset.UtcNow), ct);
                 var due = await store.ReadAsync(s => BusinessOperationsPolicy.DueDay(s, DateTimeOffset.UtcNow), ct);
                 if (due is not null)

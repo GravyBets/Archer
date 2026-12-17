@@ -1509,6 +1509,41 @@ app.MapPost("/api/development/batches/{id:guid}/pause", async Task<IResult> (Htt
         Results.NotFound();
 });
 
+// First-sale handoff: deterministic, inert setup. Explicit delegation and
+// research authorization remain separate, including the normal funding guard.
+app.MapPost("/api/business/revenue-sprint", async Task<IResult> (HttpContext context,
+    PrepareRevenueSprintRequest request, JsonFileStore store, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    try { return Results.Ok(await store.UpdateAsync(s => FirstRevenueSprintPolicy.Prepare(s, request, DateTimeOffset.UtcNow), ct)); }
+    catch (ArgumentException error) { return Results.BadRequest(new { error = error.Message }); }
+});
+
+app.MapGet("/api/business/revenue-sprint/readiness", async Task<IResult> (HttpContext context,
+    JsonFileStore store, ApiUsageLedger usage, ArcherAiService ai, ProjectDevelopmentWorker worker, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    var snapshot = await store.ReadAsync(s =>
+    {
+        var plan = s.BusinessWorkspace.RevenueSprints.FirstOrDefault();
+        var project = plan is null ? s.Projects.FirstOrDefault(GeoShiftConversationSetup.IsGeoShift) :
+            s.Projects.FirstOrDefault(p => p.Id == plan.ProjectId && GeoShiftConversationSetup.IsGeoShift(p));
+        var objective = project?.Objectives.FirstOrDefault(o => o.Id == plan?.ObjectiveId);
+        var mission = s.Missions.FirstOrDefault(m => m.Id == plan?.ResearchMissionId);
+        return new
+        {
+            plan, registered = project is not null,
+            setup = project is null ? null : ProjectSetupReadiness.Evaluate(project, ai.IsConfigured),
+            workerConfigured = project is not null && worker.CanArm(project),
+            objectiveState = objective?.PlanningState,
+            researchState = mission?.Status,
+            recordedRevenueUsd = plan is null ? null : FirstRevenueSprintPolicy.RecordedRevenue(s, plan, DateTimeOffset.UtcNow)
+        };
+    }, ct);
+    var funding = await usage.FundingStatusAsync(ct);
+    return Results.Ok(new { snapshot, funding, note = "Local prerequisites only. Verify live GitHub source and independent CI separately. Recorded revenue is owner-entered, not verified payment settlement. Nothing was authorized." });
+});
+
 // Owner-only business configuration; no payment or social provider calls.
 app.MapPost("/api/business/cash", async Task<IResult> (HttpContext context, CashEntryRequest request, JsonFileStore store, CancellationToken ct) =>
 {

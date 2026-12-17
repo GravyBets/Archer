@@ -112,6 +112,12 @@ public sealed class ApiUsageLedger(IWebHostEnvironment environment)
             counted, state.SpendSettings.Paused, state.Items.Any(x => !x.EstimatedCostUsd.HasValue));
     }
 
+    // Cheap conservative dispatch check only. ReserveAsync still rechecks the
+    // actual request estimate atomically; this does not grant spending authority.
+    public const decimal MinimumReservationUsd = 0.005m;
+    public async Task<bool> CanDispatchPaidWorkAsync(CancellationToken ct) =>
+        (await FundingStatusAsync(ct)).AvailableUsd >= MinimumReservationUsd;
+
     public async Task<FundingStatus> FundingStatusAsync(CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
@@ -126,6 +132,11 @@ public sealed class ApiUsageLedger(IWebHostEnvironment environment)
         {
             var state = await LoadAsync(ct);
             var now = DateTimeOffset.UtcNow;
+            // Once the owner has chosen an overall ceiling, a later funding
+            // confirmation must explicitly name one. A missing old-client field
+            // cannot silently remove the additional guard.
+            if (state.FundingPlan?.OverallCostCeilingUsd is not null && request.OverallCostCeilingUsd is null)
+                throw new ArgumentException("Enter an explicit overall cost ceiling when renewing or changing your funding plan.");
             state.FundingPlan = RevenueFundingPolicy.Confirm(request, now);
             await SaveAsync(state, ct);
             return Funding(state, now);
@@ -209,7 +220,7 @@ public sealed class ApiUsageLedger(IWebHostEnvironment environment)
         var estimate = decimal.Round(
             (estimatedInput * price.Input + maxOutput * price.Output) / 1_000_000m * 1.30m +
             maxTools * 0.01m, 4, MidpointRounding.AwayFromZero);
-        estimate = Math.Max(0.005m, estimate);
+        estimate = Math.Max(MinimumReservationUsd, estimate);
 
         await _gate.WaitAsync(ct);
         try

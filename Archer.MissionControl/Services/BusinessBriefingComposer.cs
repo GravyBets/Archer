@@ -163,10 +163,23 @@ public sealed class BusinessBriefingComposer(JsonFileStore store, ApiUsageLedger
             totals.EstimatedCostMonthUsd.ToString("0.0000", CultureInfo.InvariantCulture) +
             $" month-to-date (UTC); {totals.UnpricedRequestsLast24Hours} unpriced requests in 24h.");
         body.AppendLine($"Spending: {funding.Status}. ${funding.CountedUsd:0.0000} counted/reserved of ${funding.EffectiveCapUsd:0.00}; ${funding.AvailableUsd:0.0000} remains. No automatic limit increases.");
+        body.AppendLine(funding.OverallCostCeilingUsd is { } overall
+            ? $"Overall costs: ${funding.OverallCommittedUsd:0.00} committed of ${overall:0.00}; ${funding.OverallRemainingUsd:0.00} headroom. Owner-attested non-AI bills plus counted/reserved AI estimates; not a provider balance."
+            : "Overall cost ceiling: no current confirmed ceiling. Non-AI obligations require owner reporting.");
         body.AppendLine(recordedCash.Length == 0 ? "Cash records: none this month (revenue and profit unknown)." :
             $"Owner-recorded cash this month: revenue ${revenue:0.00}, expenses ${expenses:0.00}, net ${revenue-expenses:0.00}; not accounting profit or verified provider data.");
         body.AppendLine($"Media: {state.BusinessWorkspace.SocialAccounts.Count} planned accounts; {drafts.Length} completed text packets, {waiting} awaiting review. No publishing or analytics integration.");
         body.AppendLine($"Recurring research: {state.ResearchSchedules.Count(x => x.Enabled)} armed of {state.ResearchSchedules.Count} prepared.");
+        var sprint = state.BusinessWorkspace.RevenueSprints.FirstOrDefault();
+        if (sprint is not null)
+        {
+            var project = state.Projects.FirstOrDefault(p => p.Id == sprint.ProjectId);
+            var objective = project?.Objectives.FirstOrDefault(o => o.Id == sprint.ObjectiveId);
+            var research = state.Missions.FirstOrDefault(m => m.Id == sprint.ResearchMissionId);
+            var recorded = FirstRevenueSprintPolicy.RecordedRevenue(state, sprint, now);
+            body.AppendLine($"First-dollar target: {sprint.Deadline} UTC; development {objective?.PlanningState ?? "missing"}; market research {research?.Status ?? "missing"}. " +
+                (recorded.HasValue ? $"Owner-recorded GeoShift receipts ${recorded.Value:0.00}; not verified settlement." : "No sprint revenue recorded."));
+        }
         body.AppendLine("Revenue / payments / conversions: Not connected to live providers. Social platform analytics also not connected.");
         if (alerts.Count > 0)
         {
