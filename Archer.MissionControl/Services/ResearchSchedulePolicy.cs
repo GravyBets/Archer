@@ -66,9 +66,22 @@ public static class ResearchSchedulePolicy
         if (mission.ResearchScheduleId is null) return true;
         var schedule = state.ResearchSchedules.FirstOrDefault(s => s.Id == mission.ResearchScheduleId);
         return schedule is { Enabled: true } && schedule.AuthorizedUntilUtc > now &&
-            schedule.LastMissionId == mission.Id && mission.Tasks.Count == 1 &&
+            schedule.LastMissionId == mission.Id && mission.AutoRunTasksRemaining == 1 && mission.Tasks.Count == 1 &&
             mission.Tasks[0].Kind == "research" && mission.Tasks[0].Status == "Pending";
     }
+
+    public static bool NeedsTick(ArcherState state, DateTimeOffset now) =>
+        state.ResearchSchedules.Any(s =>
+        {
+            if (!s.Enabled) return false;
+            if (s.AuthorizedUntilUtc is null || s.AuthorizedUntilUtc <= now) return true;
+            var last = Last(state, s);
+            if (s.LastMissionId is not null && last is null) return true;
+            if (last is not null && (last.Status is "Paused" or "Archived" ||
+                last.Tasks.Any(t => t.Status == "Failed") || (last.Status == "Ready" && !last.AutoRunEnabled))) return true;
+            return (last is null || last.Status == "Completed") &&
+                (s.RunsRemaining <= 0 || s.NextDueUtc <= now);
+        });
 
     // Called under the same store lock as the existing mission claim.
     public static void Tick(ArcherState state, DateTimeOffset now)
