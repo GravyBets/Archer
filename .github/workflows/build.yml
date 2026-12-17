@@ -20,6 +20,8 @@ jobs:
         run: dotnet restore Archer.MissionControl/Archer.MissionControl.csproj
       - name: Build
         run: dotnet build Archer.MissionControl/Archer.MissionControl.csproj --configuration Release --no-restore
+      - name: Verify owner spending, media and daily business operations (no paid providers)
+        run: dotnet run --project tests/Archer.SocialMedia.Checks/Archer.SocialMedia.Checks.csproj --configuration Release
       - name: Validate automatic GeoShift source selection
         run: dotnet run --project tests/GeoShiftSourceSelectionChecks/GeoShiftSourceSelectionChecks.csproj --configuration Release
       - name: Verify development queue, repair caps, recovery and exact-head CI

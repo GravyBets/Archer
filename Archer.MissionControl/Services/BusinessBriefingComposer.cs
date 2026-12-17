@@ -167,7 +167,7 @@ public sealed class BusinessBriefingComposer(JsonFileStore store, ApiUsageLedger
             $"Owner-recorded cash this month: revenue ${revenue:0.00}, expenses ${expenses:0.00}, net ${revenue-expenses:0.00}; not accounting profit or verified provider data.");
         body.AppendLine($"Media: {state.BusinessWorkspace.SocialAccounts.Count} planned accounts; {drafts.Length} completed text packets, {waiting} awaiting review. No publishing or analytics integration.");
         body.AppendLine($"Recurring research: {state.ResearchSchedules.Count(x => x.Enabled)} armed of {state.ResearchSchedules.Count} prepared.");
-        body.AppendLine("Payments, conversions and social platform analytics: not connected.");
+        body.AppendLine("Revenue / payments / conversions: Not connected to live providers. Social platform analytics also not connected.");
         if (alerts.Count > 0)
         {
             body.AppendLine($"Attention: {alerts.Count} active/recorded item(s).");
