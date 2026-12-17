@@ -157,6 +157,26 @@ public static class ResearchSchedulePolicy
         }
     }
 
+    private static string Command(string input) =>
+        System.Text.RegularExpressions.Regex.Replace(input.Trim(), @"^(?:hey\s+)?archer[,!:]?\s+", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+            .TrimEnd('.', '!', '?').ToLowerInvariant();
+
+    public static bool IsCommand(string input) => Command(input) is "scheduled research status" or "pause all scheduled research";
+
+    public static string Answer(ArcherState state, string input, DateTimeOffset now)
+    {
+        if (Command(input) == "pause all scheduled research")
+        {
+            var enabled = state.ResearchSchedules.Where(s => s.Enabled).ToArray();
+            foreach (var schedule in enabled) Pause(state, schedule, "Paused by owner", now);
+            return $"Paused {enabled.Length} research schedule(s). A request already running may finish. No further automatic runs are authorized.";
+        }
+        if (Command(input) != "scheduled research status") return "No recognized schedule command.";
+        if (state.ResearchSchedules.Count == 0) return "No recurring research schedules have been prepared. Configure one in Operations.";
+        return string.Join("\n", state.ResearchSchedules.Select(s => $"{s.Name}: {s.Status}, {s.RunsRemaining} attempts left.")) +
+            "\nThese are saved local records; no posting or external actions are authorized.";
+    }
+
     private static void Record(ArcherState state, Guid? missionId, string message, DateTimeOffset now)
     {
         state.Activity.Insert(0, new ActivityEntry { MissionId = missionId, Message = message, CreatedAtUtc = now });
