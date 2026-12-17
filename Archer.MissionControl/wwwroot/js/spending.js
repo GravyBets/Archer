@@ -5,6 +5,7 @@
   const el = id => document.getElementById(id);
   let initialized = false;
   let saving = false;
+  let fundingMonth = null;
   const money = n => '$' + Number(n || 0).toFixed(4);
 
   function render(data) {
@@ -18,6 +19,21 @@
     el('spendStatus').textContent = data.settings.paused
       ? 'Paid Archer AI requests are currently paused.'
       : 'Known usage: ' + money(known) + '. In-flight and uncertain costs count toward your budget.';
+    const f = data.funding;
+    if (f) {
+      el('fundingStatus').textContent = f.status + ' · funded ceiling ' + money(f.effectiveCapUsd) + ' · remaining ' + money(f.availableUsd);
+      el('spendPauseIndicator').textContent = f.availableUsd > 0 ? 'FUNDED' : 'BLOCKED';
+      el('spendPauseIndicator').classList.toggle('spend-paused', f.availableUsd <= 0);
+      if (fundingMonth !== f.month) {
+        fundingMonth = f.month;
+        el('fundingMonth').value = f.month;
+        el('fundingRevenue').value = f.plan?.collectedRevenueUsd ?? 0;
+        el('fundingCosts').value = f.plan?.otherObligationsUsd ?? 0;
+        el('fundingStartup').value = f.plan?.startupAllowanceUsd ?? 0;
+        el('fundingReserve').value = f.plan?.retainedReserveUsd ?? 0;
+        el('fundingConfirm').checked = false;
+      }
+    }
     if (!initialized) {
       el('spendMonthly').value = data.settings.monthlyBudgetUsd;
       el('spendPerRequest').value = data.settings.perRequestCapUsd;
@@ -56,6 +72,24 @@
     }
   });
 
+  el('fundingForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    if (saving || !el('fundingConfirm').checked) return;
+    saving = true;
+    el('fundingSave').disabled = true;
+    try {
+      const body = { month: el('fundingMonth').value,
+        collectedRevenueUsd: el('fundingRevenue').valueAsNumber,
+        otherObligationsUsd: el('fundingCosts').valueAsNumber,
+        startupAllowanceUsd: el('fundingStartup').valueAsNumber,
+        retainedReserveUsd: el('fundingReserve').valueAsNumber, confirm: true };
+      await api('/api/spending/funding', { method: 'POST', body: JSON.stringify(body) });
+      el('fundingConfirm').checked = false;
+      notice('Funding confirmed for this UTC month only.');
+      render(await api('/api/spending'));
+    } catch (error) { notice('Funding not saved: ' + error.message, true); }
+    finally { saving = false; el('fundingSave').disabled = false; }
+  });
   window.SpendingDashboard = { refresh };
   refresh();
 })();

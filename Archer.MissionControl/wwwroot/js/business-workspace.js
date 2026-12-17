@@ -88,7 +88,47 @@
       (s.lastMissionId ? ' <button type="button" class="button secondary" data-open-mission="'+esc(s.lastMissionId)+'">Latest report</button>' : '')+'</td></tr>'
     ).join('') || blankRow(6,'No recurring research schedules prepared.');
   }
-  function render(next) { data = next || {}; renderCash(); renderDevelopment(); renderSocial(); renderSchedules(); }
+  function renderMedia() {
+    const schedules = data.researchSchedules || [], select = el('mediaScheduleAccount'), old = select.value;
+    const options = accounts().filter(a => !schedules.some(s => s.socialAccountId === a.id)).map(a =>
+      '<option value="'+esc(a.id)+'">'+esc(a.brand)+' · '+esc(a.platform)+'</option>').join('');
+    if (select.dataset.options !== options) {
+      select.innerHTML = options || '<option value="">No eligible accounts</option>';
+      select.dataset.options = options;
+      if ([...select.options].some(o => o.value === old)) select.value = old;
+    }
+    el('mediaSchedulePrepare').disabled = !select.value;
+    const reports = (data.missions || []).filter(m => m.socialAccountId && m.status === 'Completed')
+      .flatMap(m => (m.artifacts || []).map(a => ({ m, a }))).slice(0,30);
+    const reviews = workspace().mediaReviews || [], node = el('mediaDrafts');
+    const key = JSON.stringify(reports.map(({m,a})=>[m.id,a.id,a.content,reviews.find(r=>r.missionId===m.id && r.artifactId===a.id)?.decision]));
+    if (node.dataset.key === key) return;
+    node.dataset.key = key;
+    const opened = new Set([...node.querySelectorAll('details[open]')].map(d=>d.dataset.report));
+    node.replaceChildren();
+    if (!reports.length) node.textContent = 'No completed content drafts.';
+    for (const {m,a} of reports) {
+      const d = document.createElement('details'), sum = document.createElement('summary'), pre = document.createElement('pre');
+      const review = reviews.find(r=>r.missionId===m.id && r.artifactId===a.id);
+      d.className='artifact'; d.dataset.report=a.id; d.open=opened.has(a.id);
+      sum.textContent=m.title+' · '+(review?.decision || 'Awaiting editorial review');
+      pre.className='report-text'; pre.textContent=a.content;
+      d.append(sum,pre);
+      for (const decision of ['Approved draft','Needs revision']) {
+        const b = document.createElement('button'); b.type='button'; b.className='button secondary';
+        b.textContent=decision; b.disabled=review?.decision===decision;
+        b.addEventListener('click',()=>write('/api/business/social/review',{missionId:m.id,artifactId:a.id,decision}));
+        d.append(b);
+      }
+      node.append(d);
+    }
+  }
+  el('mediaScheduleForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!el('mediaScheduleAccount').value) return;
+    await write('/api/business/social/schedule',{accountId:el('mediaScheduleAccount').value,intervalHours:Number(el('mediaScheduleInterval').value),priority:el('mediaSchedulePriority').valueAsNumber});
+  });
+  function render(next) { data = next || {}; renderCash(); renderDevelopment(); renderSocial(); renderSchedules(); renderMedia(); put('dailyBusinessReport',workspace().dailyReports?.[0]?.text || 'No saved daily briefing yet.'); }
   el('researchScheduleForm').addEventListener('submit',async e => {
     e.preventDefault();
     if (await write('/api/research-schedules',{name:el('scheduleName').value,objective:el('scheduleObjective').value,intervalHours:Number(el('scheduleInterval').value),priority:el('schedulePriority').valueAsNumber})) el('researchScheduleForm').reset();

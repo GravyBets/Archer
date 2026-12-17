@@ -44,6 +44,7 @@ public sealed class RealtimeVoiceCoordinator
         Environment.GetEnvironmentVariable("ARCHER_REALTIME_API_KEY");
 
     public bool Enabled =>
+        RevenueFundingPolicy.AllowsUnmeteredExternalSpending &&
         string.Equals(Environment.GetEnvironmentVariable("ARCHER_REALTIME_VOICE_ENABLED"),
             "true", StringComparison.OrdinalIgnoreCase)
         && !string.IsNullOrWhiteSpace(ProviderKey());
@@ -58,7 +59,7 @@ public sealed class RealtimeVoiceCoordinator
         hardSpendCap = false,
         note = Enabled
             ? "Billable Realtime audio is enabled with a dedicated API key. This is independent of Archer's normal chat cost ledger. A session timer is not a guaranteed server-side cutoff."
-            : "Realtime voice requires explicit opt-in and a separately budgeted API project key. Browser hands-free remains available."
+            : "Paid Realtime voice is held until its charges can be reserved and reconciled. Browser hands-free remains available."
     };
 
     public async Task<IResult> StartAsync(HttpContext context, CancellationToken ct)

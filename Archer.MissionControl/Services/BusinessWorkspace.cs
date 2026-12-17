@@ -50,6 +50,8 @@ public static class BusinessWorkspacePolicy
             input.Platform is not ("YouTube" or "Instagram" or "TikTok" or "Facebook" or "Other") || !Money(input.MonthlyBudgetUsd))
             throw new ArgumentException("Check platform, handle and monthly planning limit.");
         var accounts = state.BusinessWorkspace.SocialAccounts;
+        if (input.Id is { } linked && state.ResearchSchedules.Any(s => s.SocialAccountId == linked))
+            throw new ArgumentException("Remove the account's paused research schedule before editing the plan.");
         if (input.Id is { } id && !accounts.Any(a => a.Id == id))
             throw new ArgumentException("Account plan not found.");
         if (input.Id is null && accounts.Count >= 100)

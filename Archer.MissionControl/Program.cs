@@ -20,6 +20,7 @@ builder.Services.AddHostedService<WebsiteMonitorWorker>();
 // Local inbox materializes source-backed events; no push, SMS or AI side effects.
 builder.Services.AddSingleton<OperatorInboxService>();
 builder.Services.AddHostedService<OperatorInboxWorker>();
+builder.Services.AddHostedService<BusinessOperationsWorker>();
 builder.Services.AddHttpClient("gateway-loopback", client =>
 {
     client.Timeout = TimeSpan.FromSeconds(6);
@@ -166,8 +167,9 @@ app.MapGet("/api/spending", async (ApiUsageLedger ledger, CancellationToken ct) 
     Results.Ok(await ledger.SpendingAsync(ct)));
 
 app.MapPost("/api/spending/settings", async Task<IResult> (
-    ApiUsageLedger.SpendSettingsRequest request, ApiUsageLedger ledger, CancellationToken ct) =>
+    HttpContext context, ApiUsageLedger.SpendSettingsRequest request, ApiUsageLedger ledger, CancellationToken ct) =>
 {
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
     try
     {
         var settings = await ledger.UpdateSpendSettingsAsync(request, ct);
@@ -177,6 +179,14 @@ app.MapPost("/api/spending/settings", async Task<IResult> (
             message = "Local budget settings saved. Limits are estimates, not a provider billing cap."
         });
     }
+    catch (ArgumentException error) { return Results.BadRequest(new { error = error.Message }); }
+});
+
+app.MapPost("/api/spending/funding", async Task<IResult> (HttpContext context,
+    FundingPlanRequest request, ApiUsageLedger ledger, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    try { return Results.Ok(await ledger.ConfirmFundingAsync(request, ct)); }
     catch (ArgumentException error) { return Results.BadRequest(new { error = error.Message }); }
 });
 
@@ -1533,8 +1543,32 @@ app.MapPost("/api/business/social/accounts", async Task<IResult> (HttpContext co
 app.MapDelete("/api/business/social/accounts/{id:guid}", async Task<IResult> (HttpContext context, Guid id, JsonFileStore store, CancellationToken ct) =>
 {
     if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
-    return await store.UpdateAsync(s => s.BusinessWorkspace.SocialAccounts.RemoveAll(a => a.Id == id) > 0, ct)
-        ? Results.Ok(new { removed = true }) : Results.NotFound();
+    try
+    {
+        return await store.UpdateAsync(s =>
+        {
+            if (s.ResearchSchedules.Any(x => x.SocialAccountId == id))
+                throw new ArgumentException("Remove the account's paused research schedule before deleting the plan.");
+            return s.BusinessWorkspace.SocialAccounts.RemoveAll(a => a.Id == id) > 0;
+        }, ct) ? Results.Ok(new { removed = true }) : Results.NotFound();
+    }
+    catch (ArgumentException error) { return Results.BadRequest(new { error = error.Message }); }
+});
+
+app.MapPost("/api/business/social/schedule", async Task<IResult> (HttpContext context,
+    MediaScheduleRequest request, JsonFileStore store, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    try { return Results.Ok(await store.UpdateAsync(s => MediaProductionPolicy.Prepare(s, request), ct)); }
+    catch (ArgumentException error) { return Results.BadRequest(new { error = error.Message }); }
+});
+
+app.MapPost("/api/business/social/review", async Task<IResult> (HttpContext context,
+    MediaReviewRequest request, JsonFileStore store, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    try { return Results.Ok(await store.UpdateAsync(s => MediaProductionPolicy.Review(s, request, DateTimeOffset.UtcNow), ct)); }
+    catch (ArgumentException error) { return Results.BadRequest(new { error = error.Message }); }
 });
 
 // Owner-only recurring public research. Planning a schedule does not arm it.

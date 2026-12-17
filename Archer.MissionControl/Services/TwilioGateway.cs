@@ -21,6 +21,7 @@ public sealed class TwilioGateway(HttpClient client)
     private string To => Environment.GetEnvironmentVariable("ARCHER_TWILIO_TO") ?? "";
 
     public bool IsConfigured =>
+        RevenueFundingPolicy.AllowsUnmeteredExternalSpending &&
         Environment.GetEnvironmentVariable("ARCHER_TWILIO_ENABLED") == "true" &&
         Sid.IsMatch(AccountSid) &&
         !string.IsNullOrWhiteSpace(AuthToken) &&

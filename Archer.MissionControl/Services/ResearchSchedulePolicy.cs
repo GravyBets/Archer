@@ -29,6 +29,7 @@ public static class ResearchSchedulePolicy
 
     public static void Arm(ArcherState state, ResearchSchedule schedule, ArmResearchScheduleRequest request, DateTimeOffset now)
     {
+        if (!HasValidAccount(state, schedule)) throw new ArgumentException("Media account plan no longer exists.");
         if (!request.Confirm || request.Runs is < 1 or > 28 || request.AuthorizationDays is < 1 or > 7)
             throw new ArgumentException("Explicitly authorize 1–28 attempts over 1–7 days.");
         if (schedule.Enabled || state.Missions.Any(m => m.ResearchScheduleId == schedule.Id && (m.Status == "Running" || m.AutoRunEnabled)))
@@ -65,15 +66,18 @@ public static class ResearchSchedulePolicy
     {
         if (mission.ResearchScheduleId is null) return true;
         var schedule = state.ResearchSchedules.FirstOrDefault(s => s.Id == mission.ResearchScheduleId);
-        return schedule is { Enabled: true } && schedule.AuthorizedUntilUtc > now &&
+        return schedule is { Enabled: true } && HasValidAccount(state, schedule) && schedule.AuthorizedUntilUtc > now &&
             schedule.LastMissionId == mission.Id && mission.AutoRunTasksRemaining == 1 && mission.Tasks.Count == 1 &&
             mission.Tasks[0].Kind == "research" && mission.Tasks[0].Status == "Pending";
     }
+
+    private static bool HasValidAccount(ArcherState state, ResearchSchedule schedule) => MediaProductionPolicy.HasAccount(state, schedule);
 
     public static bool NeedsTick(ArcherState state, DateTimeOffset now) =>
         state.ResearchSchedules.Any(s =>
         {
             if (!s.Enabled) return false;
+            if (!HasValidAccount(state, s)) return true;
             if (s.AuthorizedUntilUtc is null || s.AuthorizedUntilUtc <= now) return true;
             var last = Last(state, s);
             if (s.LastMissionId is not null && last is null) return true;
@@ -88,6 +92,8 @@ public static class ResearchSchedulePolicy
     {
         foreach (var schedule in state.ResearchSchedules.Where(s => s.Enabled).ToArray())
         {
+            if (!HasValidAccount(state, schedule))
+            { Pause(state, schedule, "Account plan missing; review required", now); continue; }
             if (schedule.AuthorizedUntilUtc <= now || schedule.AuthorizedUntilUtc is null)
             { Pause(state, schedule, "Authorization expired", now); continue; }
             var last = Last(state, schedule);
@@ -111,6 +117,7 @@ public static class ResearchSchedulePolicy
         var mission = new Mission
         {
             ResearchScheduleId = due.Id,
+            SocialAccountId = due.SocialAccountId,
             Title = "Scheduled: " + due.Name,
             Objective = due.Objective,
             Summary = "Owner-authorized recurring public research",

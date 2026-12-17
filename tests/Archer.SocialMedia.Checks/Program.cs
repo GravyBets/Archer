@@ -108,3 +108,84 @@ var savedBusiness = JsonSerializer.Deserialize<ArcherState>(JsonSerializer.Seria
 Check(savedBusiness.BusinessWorkspace.SocialAccounts.Single().Id == account.Id && savedBusiness.BusinessWorkspace.CashEntries.Count == 2,
     "business workspace survives serialization");
 Console.WriteLine("All business workspace regression checks passed.");
+
+Console.WriteLine("Checking owner-controlled business operations...");
+var fundingMonth = RevenueFundingPolicy.Month(now);
+var legacyFunding = RevenueFundingPolicy.Evaluate(null, now, 10m, 8m, false, false);
+Check(legacyFunding.AvailableUsd == 2m && BusinessOperationsPolicy.BudgetBand(legacyFunding) == "near", "existing owner ceiling preserved; 80% warning");
+Check(BusinessOperationsPolicy.RecordBudgetAlert(businessState, legacyFunding, now), "near-limit notice saved");
+Check(!BusinessOperationsPolicy.RecordBudgetAlert(businessState, legacyFunding, now), "duplicate notice suppressed");
+var blockedFunding = RevenueFundingPolicy.Evaluate(null, now, 10m, 10m, false, false);
+Check(blockedFunding.AvailableUsd == 0m && BusinessOperationsPolicy.RecordBudgetAlert(businessState, blockedFunding, now), "exhausted notice distinct from warning");
+Check(!BusinessOperationsPolicy.RecordBudgetAlert(businessState, blockedFunding, now), "exhausted notice deduplicated");
+Check(RevenueFundingPolicy.Evaluate(null, now, 10m, 0m, true, false).AvailableUsd == 0m, "owner pause overrides allowance");
+Reject(() => RevenueFundingPolicy.Confirm(new(fundingMonth, 0, 0, 10, 0, false), now), "funding requires explicit confirmation");
+Reject(() => RevenueFundingPolicy.Confirm(new(fundingMonth, 0, 0, 251, 0, true), now), "startup financing capped");
+var startupPlan = RevenueFundingPolicy.Confirm(new(fundingMonth, 0, 5, 15, 0, true), now);
+Check(RevenueFundingPolicy.Evaluate(startupPlan, now, 20, 2, false, false).AvailableUsd == 8, "startup allowance covers non-AI commitments before AI");
+Check(RevenueFundingPolicy.Evaluate(startupPlan, now.AddMonths(1), 20, 0, false, false).AvailableUsd == 0, "confirmed startup authorization never renews silently");
+var selfFunded = RevenueFundingPolicy.Confirm(new(fundingMonth, 20, 5, 0, 3, true), now);
+Check(RevenueFundingPolicy.Evaluate(selfFunded, now, 100, 0, false, false).AvailableUsd == 11.99m, "revenue-funded mode retains explicit reserve and positive cent");
+Check(RevenueFundingPolicy.Evaluate(selfFunded, now, 100, 0, false, true).AvailableUsd == 0, "unknown usage fails closed");
+Check(!RevenueFundingPolicy.AllowsUnmeteredExternalSpending, "unmetered provider paths disabled");
+
+var mediaSchedule = MediaProductionPolicy.Prepare(businessState, new(account.Id, 24, 4));
+Check(mediaSchedule.SocialAccountId == account.Id && !mediaSchedule.Enabled && businessState.Missions.Count == 0, "media preparation is inactive");
+Reject(() => MediaProductionPolicy.Prepare(businessState, new(account.Id, 24, 4)), "duplicate account schedule blocked");
+Reject(() => BusinessWorkspacePolicy.SaveSocial(businessState, new SocialAccountRequest(account.Id, "Edited brand", "YouTube", "", "Engineering", 20m)), "linked account cannot silently change authorization");
+ResearchSchedulePolicy.Arm(businessState, mediaSchedule, new(true, 2, 2, true), now);
+ResearchSchedulePolicy.Tick(businessState, now);
+var mediaMission = businessState.Missions.Single();
+Check(mediaMission.SocialAccountId == account.Id && mediaMission.Tasks.Single().Kind == "research", "scheduled work linked to account, research only");
+Reject(() => MediaProductionPolicy.Review(businessState, new(mediaMission.Id, Guid.NewGuid(), "Approved draft"), now), "cannot approve nonexistent or incomplete packet");
+mediaMission.Tasks.Single().Status = "Completed";
+mediaMission.Status = "Completed";
+mediaMission.AutoRunEnabled = false;
+var mediaArtifact = new MissionArtifact { TaskId = mediaMission.Tasks.Single().Id, Content = "Synthetic draft only." };
+mediaMission.Artifacts.Add(mediaArtifact);
+MediaProductionPolicy.Review(businessState, new(mediaMission.Id, mediaArtifact.Id, "Approved draft"), now);
+Check(businessState.BusinessWorkspace.MediaReviews.Count == 1 && mediaMission.Artifacts.Count == 1, "editorial review does not publish or alter report");
+MediaProductionPolicy.Review(businessState, new(mediaMission.Id, mediaArtifact.Id, "Needs revision"), now);
+Check(businessState.BusinessWorkspace.MediaReviews.Single().Decision == "Needs revision", "review revision replaces decision without duplication");
+businessState.BriefingPreferences.TimeZoneId = "UTC";
+businessState.BriefingPreferences.DailyHourLocal = 8;
+Check(BusinessOperationsPolicy.DueDay(businessState, now.AddHours(-5)) is null, "no briefing before selected hour");
+var day = BusinessOperationsPolicy.DueDay(businessState, now)!;
+Check(BusinessOperationsPolicy.SaveDaily(businessState, day, now, "Synthetic local report"), "daily briefing stored");
+Check(!BusinessOperationsPolicy.SaveDaily(businessState, day, now, "Duplicate"), "daily briefing deduplicated");
+var restart = JsonSerializer.Deserialize<ArcherState>(JsonSerializer.Serialize(businessState))!;
+Check(BusinessOperationsPolicy.DueDay(restart, now) is null &&
+    !BusinessOperationsPolicy.RecordBudgetAlert(restart, legacyFunding, now) &&
+    restart.BusinessWorkspace.MediaReviews.Count == 1, "briefing, alert dedup and editorial review survive restart");
+
+// Exercise the actual reservation code and its durable file, with no network calls.
+var tempData = Path.Combine(Path.GetTempPath(), "archer-cost-test-" + Guid.NewGuid().ToString("N"));
+var previousData = Environment.GetEnvironmentVariable("ARCHER_DATA_DIR");
+try
+{
+    Environment.SetEnvironmentVariable("ARCHER_DATA_DIR", tempData);
+    var env = Microsoft.AspNetCore.Builder.WebApplication.CreateBuilder().Environment;
+    var ledger = new ApiUsageLedger(env);
+    var currentMonth = RevenueFundingPolicy.Month(DateTimeOffset.UtcNow);
+    await ledger.ConfirmFundingAsync(new(currentMonth, 0, 0, 0.01m, 0, true), CancellationToken.None);
+    async Task<ApiUsageLedger.SpendReservation?> Reserve()
+    {
+        try { return await ledger.ReserveAsync("gpt-5-mini", "synthetic", "{}", CancellationToken.None); }
+        catch (InvalidOperationException) { return null; }
+    }
+    var reservations = await Task.WhenAll(Reserve(), Reserve(), Reserve());
+    Check(reservations.Count(x => x is not null) == 2, "concurrent reservations cannot exceed owner allowance");
+    var reserved = reservations.First(x => x is not null)!;
+    await ledger.MarkUnobservedAsync(reserved.Id);
+    var afterRestart = new ApiUsageLedger(env);
+    var durable = await afterRestart.FundingStatusAsync(CancellationToken.None);
+    Check(durable.CountedUsd == 0.01m && durable.AvailableUsd == 0, "ambiguous charge and in-flight reserves survive restart");
+    await afterRestart.ConfirmFundingAsync(new(currentMonth, 0, 0, 0.02m, 0, true), CancellationToken.None);
+    Check((await afterRestart.FundingStatusAsync(CancellationToken.None)).AvailableUsd == 0.01m, "explicit owner extension increases remaining allowance only");
+}
+finally
+{
+    Environment.SetEnvironmentVariable("ARCHER_DATA_DIR", previousData);
+    if (Directory.Exists(tempData)) Directory.Delete(tempData, true);
+}
+Console.WriteLine("All owner-controlled operations regression checks passed.");

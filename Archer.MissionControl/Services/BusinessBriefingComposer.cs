@@ -78,6 +78,15 @@ public sealed class BusinessBriefingComposer(JsonFileStore store, ApiUsageLedger
         var quiet = DuringQuietHours(prefs, local.Hour);
         var cutoff = now.AddHours(-24);
         var totals = await usage.BriefingTotalsAsync(now, ct);
+        var funding = await usage.FundingStatusAsync(ct);
+        var month = RevenueFundingPolicy.Month(now);
+        var recordedCash = state.BusinessWorkspace.CashEntries.Where(e => e.Date.StartsWith(month + "-", StringComparison.Ordinal) &&
+            string.CompareOrdinal(e.Date, now.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)) <= 0).ToArray();
+        var revenue = recordedCash.Where(e => e.Kind == "Revenue").Sum(e => e.AmountUsd);
+        var expenses = recordedCash.Where(e => e.Kind == "Expense").Sum(e => e.AmountUsd);
+        var drafts = state.Missions.Where(m => m.SocialAccountId != null && m.Status == "Completed")
+            .SelectMany(m => m.Artifacts.Select(a => (MissionId: m.Id, ArtifactId: a.Id))).ToArray();
+        var waiting = drafts.Count(d => !state.BusinessWorkspace.MediaReviews.Any(r => r.MissionId == d.MissionId && r.ArtifactId == d.ArtifactId));
 
         var enabled = state.WebsiteMonitors.Where(x => x.Enabled).ToArray();
         // A historical "Down" state is not proof of a current outage after the
@@ -153,7 +162,12 @@ public sealed class BusinessBriefingComposer(JsonFileStore store, ApiUsageLedger
             " estimated in 24h; $" +
             totals.EstimatedCostMonthUsd.ToString("0.0000", CultureInfo.InvariantCulture) +
             $" month-to-date (UTC); {totals.UnpricedRequestsLast24Hours} unpriced requests in 24h.");
-        body.AppendLine("Revenue / payments / conversions: Not connected. No figures available.");
+        body.AppendLine($"Spending: {funding.Status}. ${funding.CountedUsd:0.0000} counted/reserved of ${funding.EffectiveCapUsd:0.00}; ${funding.AvailableUsd:0.0000} remains. No automatic limit increases.");
+        body.AppendLine(recordedCash.Length == 0 ? "Cash records: none this month (revenue and profit unknown)." :
+            $"Owner-recorded cash this month: revenue ${revenue:0.00}, expenses ${expenses:0.00}, net ${revenue-expenses:0.00}; not accounting profit or verified provider data.");
+        body.AppendLine($"Media: {state.BusinessWorkspace.SocialAccounts.Count} planned accounts; {drafts.Length} completed text packets, {waiting} awaiting review. No publishing or analytics integration.");
+        body.AppendLine($"Recurring research: {state.ResearchSchedules.Count(x => x.Enabled)} armed of {state.ResearchSchedules.Count} prepared.");
+        body.AppendLine("Payments, conversions and social platform analytics: not connected.");
         if (alerts.Count > 0)
         {
             body.AppendLine($"Attention: {alerts.Count} active/recorded item(s).");
@@ -178,6 +192,9 @@ public sealed class BusinessBriefingComposer(JsonFileStore store, ApiUsageLedger
                     outagesRecorded24Hours = outages24, recoveriesRecorded24Hours = recovered24
                 },
                 usage = totals,
+                funding,
+                recordedCash = new { records = recordedCash.Length, revenue = recordedCash.Length > 0 ? (decimal?)revenue : null, expenses = recordedCash.Length > 0 ? (decimal?)expenses : null },
+                media = new { accountPlans = state.BusinessWorkspace.SocialAccounts.Count, drafts = drafts.Length, awaitingReview = waiting },
                 revenueAvailable = false,
                 paymentMetricsAvailable = false,
                 customerMetricsAvailable = false,
