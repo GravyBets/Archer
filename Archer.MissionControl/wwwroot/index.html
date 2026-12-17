@@ -508,6 +508,27 @@
             <h1 id="operationsHeading">Operations<span class="accent">.</span></h1>
             <p>Read-only monitoring of approved public websites. Archer cannot see customer purchases, revenue or support tickets without separate integrations.</p>
           </div>
+          <section class="panel workspace-panel" aria-labelledby="scheduleHeading">
+            <div class="panel-header"><div><h2 id="scheduleHeading">Autonomous research schedules</h2><p>Recurring public research within explicit time, attempt and AI budget limits.</p></div></div>
+            <div class="workspace-body">
+              <form id="researchScheduleForm" class="workspace-form">
+                <label>Name<input id="scheduleName" maxlength="80" minlength="3" required placeholder="Social media trends" /></label>
+                <label>Repeat every<select id="scheduleInterval"><option value="24">24 hours</option><option value="12">12 hours</option><option value="6">6 hours</option><option value="1">1 hour</option></select></label>
+                <label>Priority (1–5)<input id="schedulePriority" type="number" min="1" max="5" value="3" required /></label>
+                <label class="workspace-wide">Research objective<input id="scheduleObjective" maxlength="1000" minlength="15" required placeholder="Find current trends in our niche and cite public sources" /></label>
+                <button type="submit" class="button primary">Prepare schedule</button>
+              </form>
+              <form id="researchArmForm" class="workspace-form">
+                <label>Prepared schedule<select id="scheduleArmId"></select></label>
+                <label>Maximum attempts<input id="scheduleRuns" type="number" min="1" max="28" value="7" required /></label>
+                <label>Authorization days<input id="scheduleDays" type="number" min="1" max="7" value="7" required /></label>
+                <label class="voice-toggle"><input id="scheduleRestart" type="checkbox" /> Resume after safe restart</label>
+                <button id="scheduleArmButton" type="submit" class="button primary">Authorize recurring research</button>
+              </form>
+              <div class="workspace-table"><table><thead><tr><th>Schedule</th><th>Status</th><th>Next due</th><th>Attempts left</th><th>Expires</th><th></th></tr></thead><tbody id="scheduleRows"></tbody></table></div>
+              <p class="workspace-help">No schedule is enabled by preparation. Runs make budget-checked AI requests; an uncertain or failed run stops its schedule. Missed runs are not replayed. No posts, purchases, messages or code changes are authorized here. Reports stay in Mission Control.</p>
+            </div>
+          </section>
           <section class="panel operations-briefing" aria-labelledby="briefingHeading">
             <div class="panel-header">
               <div><h2 id="briefingHeading">Daily briefing preview</h2>
