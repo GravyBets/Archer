@@ -151,7 +151,9 @@ public static class ResearchSchedulePolicy
         {
             mission.AutoRunEnabled = false;
             mission.AutoRunTasksRemaining = 0;
-            if (mission.Status == "Ready") mission.Status = "Paused";
+            foreach (var task in mission.Tasks.Where(t => t.Status == "Running"))
+            { task.Status = "Failed"; task.LastError = "Interrupted or orphaned scheduled request; no automatic retry."; }
+            if (mission.Status is "Ready" or "Running") mission.Status = "Paused";
         }
     }
 
