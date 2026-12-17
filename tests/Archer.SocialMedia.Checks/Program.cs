@@ -68,3 +68,43 @@ ConversationSocialMedia.Answer(state, "start social media research", true, now);
 Check(!mission.AutoRunEnabled, "completed mission cannot restart");
 
 Console.WriteLine("All social media regression checks passed.");
+
+
+static void Reject(Action action, string label)
+{
+    try { action(); }
+    catch (ArgumentException) { Console.WriteLine("PASS: " + label); return; }
+    throw new Exception("FAILED: " + label);
+}
+
+var businessState = new ArcherState();
+var existingProject = new ManagedProject { Name = "Existing project" };
+businessState.Projects.Add(existingProject);
+BusinessWorkspacePolicy.SaveDevelopment(businessState,
+    new DevelopmentRuleRequest(existingProject.Id, "Monthly", 25m, 5, 3));
+Check(existingProject.Priority == 5 && existingProject.DailyAttemptLimit == 3, "development workload changes actual project policy");
+Check(businessState.BusinessWorkspace.DevelopmentRules.Single().PriceUsd == 25m, "commercial pricing saved");
+Reject(() => BusinessWorkspacePolicy.SaveDevelopment(businessState,
+    new DevelopmentRuleRequest(existingProject.Id, "Monthly", 25m, 6, 3)), "invalid priority rejected");
+Check(existingProject.Priority == 5, "rejected rule did not change project");
+BusinessWorkspacePolicy.AddCash(businessState, new CashEntryRequest("2026-12-17", "Existing project", "Revenue", 100m, "Recorded receipt"));
+BusinessWorkspacePolicy.AddCash(businessState, new CashEntryRequest("2026-12-17", "Existing project", "Expense", 20m, "Recorded invoice"));
+Check(businessState.BusinessWorkspace.CashEntries.Count == 2, "cash records saved separately");
+Reject(() => BusinessWorkspacePolicy.AddCash(businessState,
+    new CashEntryRequest("2026-02-30", "Existing project", "Revenue", 100m, "Invalid date")), "invalid date rejected");
+Reject(() => BusinessWorkspacePolicy.AddCash(businessState,
+    new CashEntryRequest("2026-12-17", "Existing project", "Revenue", -1m, "Invalid amount")), "negative cash entry rejected");
+BusinessWorkspacePolicy.SaveSocialBudget(businessState, new SocialBudgetRequest(50m));
+var account = BusinessWorkspacePolicy.SaveSocial(businessState, new SocialAccountRequest(null, "Brand A", "YouTube", "", "Engineering", 30m));
+Reject(() => BusinessWorkspacePolicy.SaveSocial(businessState,
+    new SocialAccountRequest(null, "Brand A", "Instagram", "", "Engineering", 21m)), "combined allocation cannot exceed overall plan");
+BusinessWorkspacePolicy.SaveSocial(businessState,
+    new SocialAccountRequest(account.Id, "Brand A", "YouTube", "", "Engineering", 20m));
+Check(businessState.BusinessWorkspace.SocialAccounts.Count == 1 && businessState.BusinessWorkspace.SocialAccounts[0].MonthlyBudgetUsd == 20m, "account edits replace prior allocation");
+Reject(() => BusinessWorkspacePolicy.SaveSocialBudget(businessState, new SocialBudgetRequest(19m)), "cannot lower limit below allocations");
+var oldState = JsonSerializer.Deserialize<ArcherState>("{}")!;
+Check(oldState.BusinessWorkspace.CashEntries.Count == 0, "older state defaults to empty business records");
+var savedBusiness = JsonSerializer.Deserialize<ArcherState>(JsonSerializer.Serialize(businessState))!;
+Check(savedBusiness.BusinessWorkspace.SocialAccounts.Single().Id == account.Id && savedBusiness.BusinessWorkspace.CashEntries.Count == 2,
+    "business workspace survives serialization");
+Console.WriteLine("All business workspace regression checks passed.");
