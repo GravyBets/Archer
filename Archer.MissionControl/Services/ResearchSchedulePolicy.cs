@@ -31,7 +31,7 @@ public static class ResearchSchedulePolicy
     {
         if (!request.Confirm || request.Runs is < 1 or > 28 || request.AuthorizationDays is < 1 or > 7)
             throw new ArgumentException("Explicitly authorize 1–28 attempts over 1–7 days.");
-        if (schedule.Enabled || Last(state, schedule)?.Status == "Running")
+        if (schedule.Enabled || state.Missions.Any(m => m.ResearchScheduleId == schedule.Id && (m.Status == "Running" || m.AutoRunEnabled)))
             throw new ArgumentException("Pause the existing authorization and let any running request finish first.");
         schedule.Enabled = true;
         schedule.ResumeAfterRestart = request.ResumeAfterRestart;
@@ -80,7 +80,7 @@ public static class ResearchSchedulePolicy
             var last = Last(state, schedule);
             if (schedule.LastMissionId is not null && last is null)
             { Pause(state, schedule, "Missing run history; review required", now); continue; }
-            if (last is not null && (last.Tasks.Any(t => t.Status == "Failed") || last.Status is "Paused" or "Archived"))
+            if (last is not null && (last.Tasks.Any(t => t.Status == "Failed") || last.Status is "Paused" or "Archived" || (last.Status == "Ready" && !last.AutoRunEnabled)))
             { Pause(state, schedule, "Run stopped; review required", now); continue; }
             if (last is not null && last.Status != "Completed") continue;
             if (schedule.RunsRemaining <= 0)
@@ -88,7 +88,8 @@ public static class ResearchSchedulePolicy
         }
         // At most one queued scheduled task globally, even after prolonged downtime.
         if (state.Missions.Any(m => m.ResearchScheduleId != null && (m.AutoRunEnabled || m.Status == "Running"))) return;
-        var due = state.ResearchSchedules.Where(s => s.Enabled && s.RunsRemaining > 0 && s.NextDueUtc <= now)
+        var due = state.ResearchSchedules.Where(s => s.Enabled && s.RunsRemaining > 0 && s.NextDueUtc <= now &&
+                (s.LastMissionId is null || Last(state, s)?.Status == "Completed"))
             .OrderByDescending(s => s.Priority).ThenBy(s => s.NextDueUtc).ThenBy(s => s.Id).FirstOrDefault();
         if (due is null) return;
         if (state.Missions.Count >= 200)
