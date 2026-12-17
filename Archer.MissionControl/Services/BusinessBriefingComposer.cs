@@ -167,6 +167,16 @@ public sealed class BusinessBriefingComposer(JsonFileStore store, ApiUsageLedger
             $"Owner-recorded cash this month: revenue ${revenue:0.00}, expenses ${expenses:0.00}, net ${revenue-expenses:0.00}; not accounting profit or verified provider data.");
         body.AppendLine($"Media: {state.BusinessWorkspace.SocialAccounts.Count} planned accounts; {drafts.Length} completed text packets, {waiting} awaiting review. No publishing or analytics integration.");
         body.AppendLine($"Recurring research: {state.ResearchSchedules.Count(x => x.Enabled)} armed of {state.ResearchSchedules.Count} prepared.");
+        var sprint = state.BusinessWorkspace.RevenueSprints.FirstOrDefault();
+        if (sprint is not null)
+        {
+            var project = state.Projects.FirstOrDefault(p => p.Id == sprint.ProjectId);
+            var objective = project?.Objectives.FirstOrDefault(o => o.Id == sprint.ObjectiveId);
+            var research = state.Missions.FirstOrDefault(m => m.Id == sprint.ResearchMissionId);
+            var recorded = FirstRevenueSprintPolicy.RecordedRevenue(state, sprint, now);
+            body.AppendLine($"First-dollar target: {sprint.Deadline} UTC; development {objective?.PlanningState ?? "missing"}; market research {research?.Status ?? "missing"}. " +
+                (recorded.HasValue ? $"Owner-recorded GeoShift receipts ${recorded.Value:0.00}; not verified settlement." : "No sprint revenue recorded."));
+        }
         body.AppendLine("Revenue / payments / conversions: Not connected to live providers. Social platform analytics also not connected.");
         if (alerts.Count > 0)
         {

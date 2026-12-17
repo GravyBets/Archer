@@ -18,6 +18,9 @@ internal static class ResearchScheduleChecks
         Check(state.Missions.Count == 0, "prepared schedules are inert");
         ResearchSchedulePolicy.Arm(state, low, new(true, 2, 7, false), now);
         ResearchSchedulePolicy.Arm(state, high, new(true, 3, 7, true), now);
+        ResearchSchedulePolicy.Tick(state, now, allowDispatch: false);
+        Check(state.Missions.Count == 0 && high.RunsRemaining == 3 && low.RunsRemaining == 2,
+            "known funding block does not consume authorized runs");
         ResearchSchedulePolicy.Tick(state, now);
         var mission = state.Missions.Single();
         Check(mission.ResearchScheduleId == high.Id && high.RunsRemaining == 2, "priority and pre-dispatch reservation");
