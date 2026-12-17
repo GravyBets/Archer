@@ -1489,6 +1489,44 @@ app.MapPost("/api/development/batches/{id:guid}/pause", async Task<IResult> (Htt
         Results.NotFound();
 });
 
+// Owner-only business configuration; no payment or social provider calls.
+app.MapPost("/api/business/cash", async Task<IResult> (HttpContext context, CashEntryRequest request, JsonFileStore store, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    try { return Results.Ok(await store.UpdateAsync(s => BusinessWorkspacePolicy.AddCash(s, request), ct)); }
+    catch (ArgumentException error) { return Results.BadRequest(new { error = error.Message }); }
+});
+app.MapDelete("/api/business/cash/{id:guid}", async Task<IResult> (HttpContext context, Guid id, JsonFileStore store, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    return await store.UpdateAsync(s => s.BusinessWorkspace.CashEntries.RemoveAll(e => e.Id == id) > 0, ct)
+        ? Results.Ok(new { removed = true }) : Results.NotFound();
+});
+app.MapPost("/api/business/development", async Task<IResult> (HttpContext context, DevelopmentRuleRequest request, JsonFileStore store, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    try { return Results.Ok(await store.UpdateAsync(s => BusinessWorkspacePolicy.SaveDevelopment(s, request), ct)); }
+    catch (ArgumentException error) { return Results.BadRequest(new { error = error.Message }); }
+});
+app.MapPost("/api/business/social/budget", async Task<IResult> (HttpContext context, SocialBudgetRequest request, JsonFileStore store, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    try { return Results.Ok(new { monthlyBudgetUsd = await store.UpdateAsync(s => BusinessWorkspacePolicy.SaveSocialBudget(s, request), ct) }); }
+    catch (ArgumentException error) { return Results.BadRequest(new { error = error.Message }); }
+});
+app.MapPost("/api/business/social/accounts", async Task<IResult> (HttpContext context, SocialAccountRequest request, JsonFileStore store, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    try { return Results.Ok(await store.UpdateAsync(s => BusinessWorkspacePolicy.SaveSocial(s, request), ct)); }
+    catch (ArgumentException error) { return Results.BadRequest(new { error = error.Message }); }
+});
+app.MapDelete("/api/business/social/accounts/{id:guid}", async Task<IResult> (HttpContext context, Guid id, JsonFileStore store, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    return await store.UpdateAsync(s => s.BusinessWorkspace.SocialAccounts.RemoveAll(a => a.Id == id) > 0, ct)
+        ? Results.Ok(new { removed = true }) : Results.NotFound();
+});
+
 app.MapFallbackToFile("index.html");
 
 Console.WriteLine("ARCHER Mission Control V1.13.0 — http://127.0.0.1:5087");
