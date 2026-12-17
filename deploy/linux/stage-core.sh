@@ -11,8 +11,10 @@ commit="$2"
 [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || die 'Expected commit must be the exact reviewed GitHub SHA.'
 [[ -f "$release/SOURCE_COMMIT" && "$(cat "$release/SOURCE_COMMIT")" == "$commit" ]] || die 'Release commit mismatch.'
 [[ -d "$release/core" && -f "$release/core/Archer.MissionControl.dll" && -f "$release/core/Archer.MissionControl.runtimeconfig.json" ]] || die 'Core artifacts missing.'
-[[ -z "$(find "$release/core" ! -type d ! -type f -print -quit)" ]] || die 'Unexpected symlink or special file in core release.'
-[[ -z "$(find "$release/core" -type f -links +1 -print -quit)" ]] || die 'Unexpected hard-linked file in core release.'
+bad_files="$(find "$release/core" ! -type d ! -type f -print -quit)"
+[[ -z "$bad_files" ]] || die 'Unexpected symlink or special file in core release.'
+hard_links="$(find "$release/core" -type f -links +1 -print -quit)"
+[[ -z "$hard_links" ]] || die 'Unexpected hard-linked file in core release.'
 source_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 [[ -f "$source_dir/archer-core.service" && -f "$source_dir/core.env.example" ]] || die 'Reviewed service templates missing.'
 for tool in dotnet systemctl ss useradd install; do command -v "$tool" >/dev/null || die "$tool missing."; done
@@ -20,7 +22,8 @@ for tool in dotnet systemctl ss useradd install; do command -v "$tool" >/dev/nul
 for framework in Microsoft.NETCore.App Microsoft.AspNetCore.App; do
   dotnet --list-runtimes | awk -v f="$framework" '$1==f {split($2,v,"."); if(v[1]==10 && v[2]==0 && v[3]~/^[0-9]+$/ && v[3]>=16) ok=1} END {exit !ok}' || die "$framework 10.0.16 or newer 10.0 patch required."
 done
-[[ -z "$(ss -lntH | awk '$4 ~ /:5087$/')" ]] || die 'Port 5087 is already listening.'
+listeners="$(ss -lntH | awk '$4 ~ /:(5087|5094)$/')"
+[[ -z "$listeners" ]] || die 'An Archer port is already listening.'
 for path in /opt/archer/core /var/lib/archer/core /etc/archer/core.env /etc/systemd/system/archer-core.service; do
   [[ ! -e "$path" && ! -L "$path" ]] || die "Existing installation or state at $path; refusing to overwrite."
 done
