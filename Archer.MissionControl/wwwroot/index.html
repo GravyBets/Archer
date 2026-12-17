@@ -67,6 +67,7 @@
               <textarea id="chatText" rows="2" maxlength="3000" placeholder="Ask Archer something or give him a direction…" aria-label="Message to Archer"></textarea>
               <div class="chat-composer-controls">
                 <button class="button secondary voice-button" id="voiceInputButton" type="button" aria-pressed="false" title="Push to talk (speech recognition if supported)">🎙 Speak</button>
+              <button type="button" class="voice-stop" id="voiceEndConversation" data-allow-busy="true" disabled>End conversation</button>
                 <button type="button" class="button secondary" data-go-view="settings">Voice settings</button>
                 <button class="button primary chat-send" id="sendChatButton" type="submit">Send ↗</button>
               </div>
@@ -166,7 +167,7 @@
                 <input id="voicePauseSlider" type="range" min="0.5" max="30" step="0.5" value="1.5" aria-label="Seconds of silence before Archer replies" />
                 <output id="voicePauseValue" for="voicePauseSlider" aria-live="off">1.5 sec</output>
               </label>
-              <button type="button" class="voice-stop" id="voiceEndConversation" data-allow-busy="true" disabled>End conversation</button>
+
               <details class="archer-voice-more">
                 <summary>Voice settings &amp; experimental features</summary>
                 <div class="voice-preferences-extra">
