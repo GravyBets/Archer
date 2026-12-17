@@ -4,7 +4,7 @@ namespace Archer.MissionControl.Services;
 
 /// <summary>
 /// Single-process, explicitly authorized research runner.
-/// No new tasks, purchases, messaging, or recurring schedules.
+/// Recurring public research is dispatched only by durable owner authorization. No purchases or messaging.
 /// </summary>
 public sealed class MissionAutoRunner(
     JsonFileStore store,
@@ -28,14 +28,16 @@ public sealed class MissionAutoRunner(
 
     private async Task RunOneAsync(CancellationToken ct)
     {
-        var enabled = await store.ReadAsync(state => state.Missions.Any(m => m.AutoRunEnabled), ct);
+        var enabled = await store.ReadAsync(state => state.Missions.Any(m => m.AutoRunEnabled) || ResearchSchedulePolicy.NeedsTick(state, DateTimeOffset.UtcNow), ct);
         if (!enabled) return; // Avoid writing state when idle.
 
         var claim = await store.UpdateAsync<Claim?>(state =>
         {
+            ResearchSchedulePolicy.Tick(state, DateTimeOffset.UtcNow);
             foreach (var mission in state.Missions.Where(m => m.AutoRunEnabled))
             {
-                if (mission.AutoRunTasksRemaining <= 0 ||
+                if (!ResearchSchedulePolicy.CanClaim(state, mission, DateTimeOffset.UtcNow) ||
+                    mission.AutoRunTasksRemaining <= 0 ||
                     mission.Status is "Archived" or "Completed" ||
                     mission.Tasks.Any(t => t.Status == "Failed"))
                 {
@@ -60,6 +62,8 @@ public sealed class MissionAutoRunner(
                 mission.UpdatedAtUtc = DateTimeOffset.UtcNow;
                 task.Status = "Running";
                 task.LastError = null;
+                var schedule = state.ResearchSchedules.FirstOrDefault(s => s.Id == mission.ResearchScheduleId);
+                if (schedule is { Enabled: true }) schedule.Status = "Running";
                 Record(state, mission.Id, $"Automatic task started: {task.Title}");
                 return new Claim(mission.Id, task.Id, mission, task);
             }
@@ -84,6 +88,9 @@ public sealed class MissionAutoRunner(
                 if (complete || mission.AutoRunTasksRemaining <= 0) Disarm(mission);
                 mission.Status = complete ? "Completed" : "Ready";
                 mission.UpdatedAtUtc = DateTimeOffset.UtcNow;
+                var schedule = state.ResearchSchedules.FirstOrDefault(s => s.Id == mission.ResearchScheduleId);
+                if (schedule is { Enabled: true }) schedule.Status = "Waiting for next run";
+                ResearchSchedulePolicy.Tick(state, DateTimeOffset.UtcNow);
                 Record(state, mission.Id, $"Automatic task completed: {task.Title}", "Success");
                 return true;
             }, CancellationToken.None);
@@ -105,6 +112,8 @@ public sealed class MissionAutoRunner(
                 Disarm(mission);
                 mission.Status = "Paused";
                 mission.UpdatedAtUtc = DateTimeOffset.UtcNow;
+                var schedule = state.ResearchSchedules.FirstOrDefault(s => s.Id == mission.ResearchScheduleId);
+                if (schedule is { Enabled: true }) ResearchSchedulePolicy.Pause(state, schedule, "Run failed; review required", DateTimeOffset.UtcNow);
                 Record(state, mission.Id, $"Automatic task failed: {task.Title}", "Warning");
                 return true;
             }, CancellationToken.None);
