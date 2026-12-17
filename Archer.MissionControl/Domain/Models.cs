@@ -2,7 +2,7 @@ namespace Archer.MissionControl.Domain;
 
 public sealed class ArcherState
 {
-    public Archer.MissionControl.Services.BusinessWorkspace BusinessWorkspace { get; set; } = new();
+    public BusinessWorkspace BusinessWorkspace { get; set; } = new();
     public List<Mission> Missions { get; set; } = [];
     public List<ActivityEntry> Activity { get; set; } = [];
     public List<ConversationEntry> Conversation { get; set; } = [];
@@ -24,6 +24,20 @@ public sealed class ArcherState
     // Notification routing preferences are preview-only until real delivery is explicitly configured.
     public BriefingPreferences BriefingPreferences { get; set; } = new();
 }
+
+// Owner-managed USD cash records and business rules. No external billing or
+// publishing authority is granted by saving a planning value.
+public sealed class BusinessWorkspace
+{
+    public List<BusinessCashEntry> CashEntries { get; set; } = [];
+    public List<DevelopmentCommercialRule> DevelopmentRules { get; set; } = [];
+    public List<SocialAccountPlan> SocialAccounts { get; set; } = [];
+    public decimal SocialMonthlyBudgetUsd { get; set; }
+}
+
+public sealed record BusinessCashEntry(Guid Id, string Date, string Business, string Kind, decimal AmountUsd, string Note);
+public sealed record DevelopmentCommercialRule(Guid ProjectId, string PricingModel, decimal PriceUsd);
+public sealed record SocialAccountPlan(Guid Id, string Brand, string Platform, string Handle, string Niche, decimal MonthlyBudgetUsd);
 
 public sealed class Mission
 {
