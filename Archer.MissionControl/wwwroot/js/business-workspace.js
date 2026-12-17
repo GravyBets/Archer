@@ -157,7 +157,8 @@
   function showSettings() {}
   function openReference(url) {
     const safe = safeUrl(url); if (!safe) return 'Only public-looking HTTPS links without credentials or custom ports are supported.';
-    let features = 'popup,width=1100,height=760,noopener,noreferrer';
+    let features = 'popup,noopener,noreferrer';
+    if (!selectedScreen) features += ',width=1100,height=760';
     if (selectedScreen) features += ',left='+Math.round(selectedScreen.availLeft)+',top='+Math.round(selectedScreen.availTop)+',width='+Math.round(selectedScreen.availWidth)+',height='+Math.round(selectedScreen.availHeight);
     // With noopener the return value may be null even for a successful open.
     // Do not claim success from that value. Provide a clickable fallback.
@@ -169,18 +170,32 @@
     box.className='chat-message from-archer'; a.href=url; a.target='_blank'; a.rel='noopener noreferrer'; a.textContent=url;
     box.append(document.createTextNode('Presentation link: '),a); target.append(box); target.scrollTop=target.scrollHeight;
   }
+  function referenceUrls(content) {
+    return [...new Set((String(content || '').match(/https:\/\/[^\s<>"']+/g)||[]).map(s => safeUrl(s.replace(/[)\].,;!?]+$/,''))).filter(Boolean))].slice(0,5);
+  }
   function tryPresentationCommand(message) {
-    const match = /^(?:(?:hey\s+)?archer[,!:]?\s+)?(?:please\s+)?(?:open|show)\s+(https:\/\/\S+?)(?:\s+on\s+(?:my\s+)?(?:other|second|presentation)\s+(?:screen|monitor|display))?$/i.exec(message);
-    if (!match) return false;
-    const safe = safeUrl(match[1]); const result = openReference(match[1]);
+    const direct = /^(?:(?:hey\s+)?archer[,!:]?\s+)?(?:please\s+)?(?:open|show)\s+(https:\/\/\S+?)(?:\s+on\s+(?:my\s+)?(?:other|second|presentation)\s+(?:screen|monitor|display))?$/i.exec(message);
+    const contextual = /^(?:(?:hey\s+)?archer[,!:]?\s+)?(?:please\s+)?(?:open|show)\s+(?:me\s+)?(?:that|it|the\s+link|the\s+page)\s+on\s+(?:my\s+)?(?:other|second|presentation)\s+(?:screen|monitor|display)[.!?]*$/i.test(message);
+    if (!direct && !contextual) return null;
+    let url = direct?.[1];
+    if (contextual) {
+      const latest = [...(data.conversation || [])].reverse().find(e => e.role === 'assistant');
+      const links = referenceUrls(latest?.content);
+      if (links.length !== 1) {
+        const reply = links.length ? 'There are several links in my last reply. Choose the one you want to show.' : 'My last reply has no HTTPS link. Give me the exact webpage address.';
+        notice(reply); return reply;
+      }
+      url = links[0];
+    }
+    const safe = safeUrl(url); const result = openReference(url);
     notice(result,!safe); if (safe) fallbackLink(safe);
-    return true;
+    return result;
   }
   function addReferenceButtons(container, conversation) {
     const messages = [...container.querySelectorAll('.chat-message')];
     conversation.forEach((entry,index) => {
       if (entry.role !== 'assistant') return;
-      const candidates = [...new Set((entry.content.match(/https:\/\/[^\s<>"']+/g)||[]).map(s => safeUrl(s.replace(/[)\].,;!?]+$/,''))).filter(Boolean))].slice(0,5);
+      const candidates = referenceUrls(entry.content);
       if (!candidates.length || !messages[index]) return;
       const bar = document.createElement('div'); bar.className='workspace-reference-buttons';
       for (const url of candidates) {
