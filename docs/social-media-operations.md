@@ -59,3 +59,16 @@ Business planning records and cash totals are included in ordinary AI conversati
 - On Windows with two or more monitors, verify permission-denied and popup-blocked fallback, select a secondary display, open an explicitly requested HTTPS page and check that chat remains on the primary display.
 - Verify microphone does not start while adjusting settings and that existing opt-in standby can resume when returning to Conversation.
 - No platform or payment accounts are connected by this change.
+
+
+## Recurring research scheduler
+
+Operations now supports preparing an owner-defined public research schedule with intervals of 1, 6, 12 or 24 hours and priority 1–5. Preparation does not spend credits or start work. A separate confirmation authorizes at most 28 run attempts for up to seven days; safe restart continuation is a separate opt-in. A run consumes one attempt when durably queued. The existing single-process research worker claims and executes one budget-checked task and saves the report in Mission Control. The existing global AI spending guard remains authoritative; this does not introduce a per-brand monetary cap.
+
+The first run becomes eligible immediately after authorization. Each subsequent run becomes eligible after the configured interval measured from dispatch; priority selects among simultaneously due schedules. Missed intervals are skipped rather than replayed. At most one scheduled mission is queued/running at a time. An interrupted in-flight run, failed request, paused schedule, expired authorization, or missing run history stops further execution until explicit new authorization. A previously queued but not started run can survive restart only if the owner selected safe continuation and authorization remains valid. Ordinary missions retain their existing restart behavior. Old reports survive schedule removal.
+
+Owner chat commands: `scheduled research status` and `pause all scheduled research`. The authenticated phone bridge accepts the same commands. Use Operations to prepare, authorize, pause or remove schedules. No automatic coding, publication, purchases or account actions are granted. Existing development delegation continues independently.
+
+This implementation uses Archer's single-process JSON state lock and is not a multi-instance or distributed job queue. Do not run two MissionControl processes against the same data directory. Server deployment, secure remote authentication, multi-process storage, and production failover remain separate work.
+
+The existing CI DevelopmentBatchChecks executable now includes deterministic scheduler tests (no paid API calls). On a personal PC, test an unarmed schedule, explicit authorization with a small AI budget, the latest report, safe restart and owner pause. No schedule is enabled by installing this update.
