@@ -783,6 +783,7 @@ app.MapPost("/api/missions/{id:guid}/autorun", async Task<IResult> (Guid id, Set
     {
         var mission = state.Missions.FirstOrDefault(m => m.Id == id);
         if (mission is null) return "notfound";
+        if (mission.ResearchScheduleId is not null) return "scheduled";
         if (!request.Enabled)
         {
             mission.AutoRunEnabled = false;
@@ -809,6 +810,7 @@ app.MapPost("/api/missions/{id:guid}/autorun", async Task<IResult> (Guid id, Set
     return result switch
     {
         "notfound" => Results.NotFound(new { error = "Mission not found." }),
+        "scheduled" => Results.Conflict(new { error = "Manage scheduled missions from Operations." }),
         "ineligible" => Results.Conflict(new { error = "Create a plan with pending tasks first. Retry failed tasks before enabling automatic execution." }),
         "armed" => Results.Ok(new { message = "Automatic research enabled for up to three tasks. Keep Archer running." }),
         _ => Results.Ok(new { message = "Automatic research paused. Any currently running task may finish." })
@@ -825,6 +827,7 @@ app.MapPost("/api/missions/{id:guid}/run", async Task<IResult> (Guid id, RunMiss
     {
         var mission = state.Missions.FirstOrDefault(m => m.Id == id);
         if (mission is null) return "notfound";
+        if (mission.ResearchScheduleId is not null) return "scheduled";
         if (mission.Status is "Running" or "Archived" || mission.AutoRunEnabled) return "busy";
         if (mission.Tasks.Count == 0) return "unplanned";
         if (!mission.Tasks.Any(t => t.Status == "Pending")) return "nothing";
@@ -837,6 +840,7 @@ app.MapPost("/api/missions/{id:guid}/run", async Task<IResult> (Guid id, RunMiss
         return started == "notfound" ? Results.NotFound(new { error = "Mission not found." }) :
             Results.Conflict(new { error = started switch
             {
+                "scheduled" => "Manage scheduled missions from Operations.",
                 "busy" => "Mission is already running, archived, or automatic execution is armed.",
                 "unplanned" => "Create a mission plan first.",
                 _ => "No pending tasks. Retry a failed task or create a new mission."
@@ -917,7 +921,7 @@ app.MapPost("/api/missions/{id:guid}/tasks/{taskId:guid}/retry", async Task<IRes
     var updated = await store.UpdateAsync(state =>
     {
         var mission = state.Missions.FirstOrDefault(m => m.Id == id);
-        if (mission is null || mission.Status == "Running" || mission.Status == "Archived") return false;
+        if (mission is null || mission.ResearchScheduleId is not null || mission.Status == "Running" || mission.Status == "Archived") return false;
         var task = mission.Tasks.FirstOrDefault(t => t.Id == taskId && t.Status == "Failed");
         if (task is null) return false;
         task.Status = "Pending";
@@ -1525,6 +1529,56 @@ app.MapDelete("/api/business/social/accounts/{id:guid}", async Task<IResult> (Ht
     if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
     return await store.UpdateAsync(s => s.BusinessWorkspace.SocialAccounts.RemoveAll(a => a.Id == id) > 0, ct)
         ? Results.Ok(new { removed = true }) : Results.NotFound();
+});
+
+// Owner-only recurring public research. Planning a schedule does not arm it.
+app.MapPost("/api/research-schedules", async Task<IResult> (HttpContext context, CreateResearchScheduleRequest request, JsonFileStore store, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    try { return Results.Ok(await store.UpdateAsync(s => ResearchSchedulePolicy.Create(s, request), ct)); }
+    catch (ArgumentException error) { return Results.BadRequest(new { error = error.Message }); }
+});
+app.MapPost("/api/research-schedules/{id:guid}/arm", async Task<IResult> (HttpContext context, Guid id,
+    ArmResearchScheduleRequest request, JsonFileStore store, ArcherAiService ai, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    if (!ai.IsConfigured) return MissingApiKey();
+    try
+    {
+        var saved = await store.UpdateAsync(s =>
+        {
+            var schedule = s.ResearchSchedules.SingleOrDefault(x => x.Id == id);
+            if (schedule is null) return false;
+            ResearchSchedulePolicy.Arm(s, schedule, request, DateTimeOffset.UtcNow);
+            return true;
+        }, ct);
+        return saved ? Results.Ok(new { message = "Bounded research authorized." }) : Results.NotFound();
+    }
+    catch (ArgumentException error) { return Results.BadRequest(new { error = error.Message }); }
+});
+app.MapPost("/api/research-schedules/{id:guid}/pause", async Task<IResult> (HttpContext context, Guid id, JsonFileStore store, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    var saved = await store.UpdateAsync(s =>
+    {
+        var schedule = s.ResearchSchedules.SingleOrDefault(x => x.Id == id);
+        if (schedule is null) return false;
+        ResearchSchedulePolicy.Pause(s, schedule, "Paused by owner", DateTimeOffset.UtcNow);
+        return true;
+    }, ct);
+    return saved ? Results.Ok(new { message = "Paused; an in-flight request may finish." }) : Results.NotFound();
+});
+app.MapDelete("/api/research-schedules/{id:guid}", async Task<IResult> (HttpContext context, Guid id, JsonFileStore store, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context)) return Results.StatusCode(403);
+    var removed = await store.UpdateAsync(s =>
+    {
+        var schedule = s.ResearchSchedules.SingleOrDefault(x => x.Id == id);
+        if (schedule is null || schedule.Enabled || s.Missions.Any(m => m.ResearchScheduleId == id && (m.Status == "Running" || m.AutoRunEnabled))) return false;
+        s.ResearchSchedules.Remove(schedule);
+        return true;
+    }, ct);
+    return removed ? Results.Ok(new { message = "Schedule removed; reports retained." }) : Results.Conflict(new { error = "Pause the schedule and let the current run finish first." });
 });
 
 app.MapFallbackToFile("index.html");
