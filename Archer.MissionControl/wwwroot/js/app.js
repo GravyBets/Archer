@@ -337,6 +337,7 @@ function render() {
     ? 'split' : 'centered';
   renderDevelopmentPulse(appState.data);
   renderMissionProgress(missions);
+  window.ArcherBusinessWorkspace?.render(appState.data);
   $('statMissions').textContent = missions.length;
   $('statCompleted').textContent = missions.reduce((n, m) => n + m.tasks.filter(t => t.status === 'Completed').length, 0);
   $('statActive').textContent = missions.filter(m => ['Ready','Paused','Running'].includes(m.status)).length;
@@ -411,6 +412,7 @@ function renderChat(conversation) {
   const wasNearBottom = (container.scrollHeight - container.scrollTop - container.clientHeight) < 80;
   const oldScroll = container.scrollTop;
   container.innerHTML = conversation.length ? conversation.map(e => `<div class="chat-message ${e.role === 'user' ? 'from-user' : 'from-archer'}"><div class="chat-speaker">${e.role === 'user' ? 'YOU' : 'ARCHER'}</div><div class="chat-content">${escapeHtml(e.content)}</div><small>${escapeHtml(humanDate(e.createdAtUtc))}</small></div>`).join('') : '<div class="chat-intro"><h3>Archer is standing by.</h3><p>Ask a question, discuss a mission, or make a decision together.</p></div>';
+  window.ArcherBusinessWorkspace?.addReferenceButtons(container, conversation);
   container.scrollTop = wasNearBottom ? container.scrollHeight : oldScroll;
 }
 async function action(run, success) {
@@ -431,13 +433,14 @@ async function action(run, success) {
   }
 }
 function showView(view) {
-  const allowed = ['archer', 'missions', 'developer', 'operations', 'inbox', 'attention', 'activity'];
+  const allowed = ['archer', 'dashboard', 'missions', 'developer', 'social', 'settings', 'operations', 'inbox', 'attention', 'activity'];
   if (!allowed.includes(view)) view = 'archer';
   if (view !== 'archer') window.ArcherPresence?.stopListening();
   document.querySelectorAll('.view').forEach(section => section.classList.toggle('hidden', section.id !== `${view}View`));
   document.querySelectorAll('.nav-link').forEach(link => link.classList.toggle('active', link.dataset.view === view));
-  $('breadcrumb').textContent = ({ archer: 'ARCHER', missions: 'MISSION CONTROL', developer: 'DEVELOPER', operations: 'OPERATIONS', inbox: 'INBOX', attention: 'ATTENTION', activity: 'ACTIVITY' })[view];
-  if (view === 'operations' || view === 'archer')
+  $('breadcrumb').textContent = ({ archer: 'CONVERSATION', dashboard: 'BUSINESS DASHBOARD', missions: 'MISSION CONTROL', developer: 'DEVELOPMENT', social: 'SOCIAL MEDIA', settings: 'SETTINGS', operations: 'OPERATIONS', inbox: 'INBOX', attention: 'ATTENTION', activity: 'ACTIVITY' })[view];
+  if (view === 'settings') window.ArcherBusinessWorkspace?.showSettings();
+  if (view === 'operations' || view === 'archer' || view === 'settings')
     window.OperatorContext?.refresh().catch(error => console.warn('Context refresh failed:', error.message));
   if (view === 'inbox')
     window.ArcherInbox?.refresh().catch(error => console.warn('Inbox refresh failed:', error.message));
@@ -610,6 +613,7 @@ async function createStarterMission() {
 $('chatForm').addEventListener('submit', async event => {
   event.preventDefault();
   const message = $('chatText').value.trim();
+  if (window.ArcherBusinessWorkspace?.tryPresentationCommand(message)) { $('chatText').value = ''; return; }
   if (!message || appState.busy) return;
   // Mission voice commands use a strict local parser. Never submit them
   // to the model or authorize execution via natural-language "yes".
