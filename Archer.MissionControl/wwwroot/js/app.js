@@ -613,7 +613,6 @@ async function createStarterMission() {
 $('chatForm').addEventListener('submit', async event => {
   event.preventDefault();
   const message = $('chatText').value.trim();
-  if (window.ArcherBusinessWorkspace?.tryPresentationCommand(message)) { $('chatText').value = ''; return; }
   if (!message || appState.busy) return;
   // Mission voice commands use a strict local parser. Never submit them
   // to the model or authorize execution via natural-language "yes".
@@ -622,6 +621,12 @@ $('chatForm').addEventListener('submit', async event => {
   // finishes speaking. Typed/manual sends end the microphone session.
   const voiceMode = window.ArcherPresence?.prepareSend?.() === true;
   window.ArcherPresence?.stopSpeech();
+  const presentation = window.ArcherBusinessWorkspace?.tryPresentationCommand(message);
+  if (presentation) {
+    $('chatText').value = '';
+    window.ArcherPresence?.reply(presentation);
+    return;
+  }
   if (missionCommand) {
     setBusy(true);
     let spoken = '';
