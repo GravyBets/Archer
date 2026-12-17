@@ -435,11 +435,12 @@ async function action(run, success) {
 function showView(view) {
   const allowed = ['archer', 'dashboard', 'missions', 'developer', 'social', 'settings', 'operations', 'inbox', 'attention', 'activity'];
   if (!allowed.includes(view)) view = 'archer';
+  const returning = view === 'archer' && $('archerView').classList.contains('hidden');
   if (view !== 'archer') window.ArcherPresence?.stopListening();
   document.querySelectorAll('.view').forEach(section => section.classList.toggle('hidden', section.id !== `${view}View`));
   document.querySelectorAll('.nav-link').forEach(link => link.classList.toggle('active', link.dataset.view === view));
   $('breadcrumb').textContent = ({ archer: 'CONVERSATION', dashboard: 'BUSINESS DASHBOARD', missions: 'MISSION CONTROL', developer: 'DEVELOPMENT', social: 'SOCIAL MEDIA', settings: 'SETTINGS', operations: 'OPERATIONS', inbox: 'INBOX', attention: 'ATTENTION', activity: 'ACTIVITY' })[view];
-  if (view === 'settings') window.ArcherBusinessWorkspace?.showSettings();
+  if (returning) window.ArcherPresence?.returnToConversation?.();
   if (view === 'operations' || view === 'archer' || view === 'settings')
     window.OperatorContext?.refresh().catch(error => console.warn('Context refresh failed:', error.message));
   if (view === 'inbox')
