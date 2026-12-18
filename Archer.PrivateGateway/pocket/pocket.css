@@ -53,3 +53,6 @@ main:has(#workspace:not([hidden]) #chat:not([hidden])){height:100dvh;display:fle
   header img{display:none}
   header button{padding:8px;font-size:12px}
 }
+
+
+#daily-report-text{white-space:pre-wrap;overflow-wrap:anywhere}
