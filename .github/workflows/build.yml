@@ -45,6 +45,8 @@ jobs:
         run: python3 tests/ValidateRemoteIngress.py
       - name: Validate private Linux staging and scoped phone permissions
         run: python3 tests/ValidateLinuxStaging.py
+      - name: Verify owner-approved Linux release and self-development pilot (offline)
+        run: python3 tests/TestApprovedLinuxRelease.py
       - name: Validate natural concise Archer chat and persisted conversation context
         run: dotnet run --project tests/ArcherConversationFlowChecks/ArcherConversationFlowChecks.csproj --configuration Release
       - name: Validate native desktop voice heartbeat (no microphone or AI)
