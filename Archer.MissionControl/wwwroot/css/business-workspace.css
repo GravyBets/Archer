@@ -128,3 +128,35 @@
   .view .archer-work-pulse{padding:12px}
   .view .archer-work-copy{flex-basis:160px}
 }
+
+/* Most days start with one of five destinations. Less-used tools stay reachable. */
+.nav-more{min-width:0;margin-top:9px;border-top:1px solid var(--border);padding-top:7px}
+.nav-more>summary{padding:10px 12px;color:#b6c7d6;font-weight:650;cursor:pointer}
+.nav-more .nav-link{font-size:13px;padding-left:16px}
+.nav-more[open]>summary{color:#e2edf4}
+.work-section-tabs{display:inline-flex;flex-wrap:wrap;gap:4px;padding:4px;margin-top:14px;border:1px solid var(--border);border-radius:9px;background:#0c1622}
+.work-section-tabs>button,.work-section-tabs>span{display:inline-flex;align-items:center;padding:8px 14px;min-height:38px;border:0;border-radius:6px;color:#b5c7d7;background:transparent;font-weight:650}
+.work-section-tabs>[aria-current=page]{background:#163838;color:#8ce3d4}
+.work-section-tabs>button:hover{background:#1a2c40;color:#fff}
+.owner-next-step{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0;border:1px solid #2b4255;border-radius:12px;padding:13px 16px;background:#101e2d}
+.owner-next-step h2{font-size:15px;margin:0 0 3px;font-weight:700}
+.owner-next-step p{font-size:12px;color:#a9bdce;margin:0;overflow-wrap:anywhere}
+.owner-next-step .button{min-height:40px}
+#archerView:not([data-layout=split]) .archer-home-primary{gap:12px}
+#archerView:not([data-layout=split]) .presence-stage{height:clamp(170px,22vh,245px);max-width:320px}
+#archerView:not([data-layout=split]) .presence-orb{width:clamp(118px,17vh,175px);height:clamp(118px,17vh,175px)}
+#archerView:not([data-layout=split]) .presence-outer-ring{width:clamp(158px,21vh,225px);height:clamp(158px,21vh,225px)}
+#archerView:not([data-layout=split]) .presence-pulse-ring{width:clamp(145px,19vh,200px);height:clamp(145px,19vh,200px)}
+#archerView:not([data-layout=split]) .presence-caption{margin:-3px auto 4px}
+#archerView:not([data-layout=split]) .archer-intro h1{font-size:32px}
+#archerView:not([data-layout=split]) .archer-conversation{min-height:0}
+#archerView:not([data-layout=split]) .archer-conversation .chat-messages{height:clamp(140px,27vh,360px);min-height:140px;max-height:none}
+#archerView[data-layout=split] .owner-next-step{grid-column:1/-1;grid-row:1}
+@media(max-width:650px){
+  .sidebar .nav{flex-wrap:wrap;overflow:visible}
+  .nav-more{margin:0;padding:0;border:0;flex:0 0 100%}
+  .nav-more[open]{display:flex;flex-wrap:wrap;gap:3px}
+  .nav-more>summary{padding:9px 10px;font-size:13px}
+  .owner-next-step{padding:12px;flex-wrap:wrap}
+  .owner-next-step .button{width:100%}
+}
