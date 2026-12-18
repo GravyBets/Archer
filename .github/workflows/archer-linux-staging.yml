@@ -60,7 +60,7 @@ jobs:
           cp deploy/linux/*.service deploy/linux/*.timer deploy/linux/*.example \
              deploy/linux/preflight.sh deploy/linux/stage-core.sh deploy/linux/core-readiness.sh \
              deploy/linux/geoshift-activation-readiness.py deploy/linux/stage-pocket.sh deploy/linux/approve-pocket.py \
-             deploy/linux/enable-self-development.py deploy/linux/approved-release.py deploy/linux/README.md "$release/setup/"
+             deploy/linux/enable-self-development.py deploy/linux/approved-release.py deploy/linux/health-probe.py deploy/linux/README.md "$release/setup/"
           tar --sort=name --owner=0 --group=0 --numeric-owner \
               -czf dist/Archer-Linux-Staging.tar.gz -C "$release" .
           (cd dist && sha256sum Archer-Linux-Staging.tar.gz > SHA256SUMS)
