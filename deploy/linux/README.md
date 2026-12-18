@@ -351,12 +351,33 @@ occurs before commit, use:
 sudo python3 /usr/local/lib/archer-release/approved-release.py recover
 ```
 
-Type RESTORE_PREVIOUS to restore the recorded previous **code only**. This
-does not serve as the rollback command for a successfully committed release;
-retain its previous directories and request a separate reviewed rollback if
-functional acceptance fails later. If recovery itself fails, it retains the
-marker and backups for manual diagnosis. Never delete the marker to bypass an
-incomplete transaction. Do not run root setup from the candidate.
+Type RESTORE_PREVIOUS to restore the recorded previous **code only**. If
+recovery itself fails, it retains the marker and backups for manual diagnosis.
+Never delete the marker to bypass an incomplete transaction. Do not run root
+setup from the candidate.
+
+If the new pair passed startup checks but fails later functional acceptance,
+review backward compatibility with the **current** state, pause AI, disarm
+work and resolve pending receipts. The owner may explicitly revert a committed
+release to the exact retained previous pair without downloading another
+artifact:
+
+```bash
+sudo python3 /usr/local/lib/archer-release/approved-release.py rollback \
+  --current INSTALLED_RELEASE_SHA --previous-core RETAINED_CORE_SHA \
+  --previous-gateway RETAINED_GATEWAY_SHA
+```
+
+The controller verifies both currently installed source markers and both
+retained source markers; it refuses changed, missing or unsafe retained files.
+It copies the earlier pair into a separate root-owned rollback transaction,
+preserves the original retained files, verifies a fresh encrypted backup of
+current state, and uses the same guarded directory transition. A failed
+rollback attempts to restore the pre-rollback pair. An interrupted rollback
+uses the same owner-operated recover command. No old state or usage ledger is
+automatically restored. Do not use this code-only rollback for incompatible
+state migrations. Keep independent backups and manually test phone/desktop
+functionality before resuming paid AI.
 
 Local backup snapshots are not an off-server disaster recovery solution; keep
 independently verified encrypted copies and the recovery password separately.
