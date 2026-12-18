@@ -69,16 +69,16 @@ console.log('PASS: Browser device raw P-256 fingerprint, exact signed route/body
 // DOM and synthetic connection. No device, token or message leaves this test.
 const appCode=readFileSync(new URL('../Archer.PrivateGateway/pocket/pocket.js',import.meta.url),'utf8');
 const html=readFileSync(new URL('../Archer.PrivateGateway/pocket/index.html',import.meta.url),'utf8');
-async function uiHarness({saved=null,write=true,sendFailure,receiptFailure,assignments=[]}={}){
+async function uiHarness({saved=null,write=true,sendFailure,receiptFailure,assignments=[],today=null,refreshFailure=null}={}){
   let stored=saved, sends=0, receipts=0, reads=0, allowWrite=write, blockedSend=sendFailure; const intervals=[];
   const elements=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],element()]));
   function element(tag='div'){return {tag,textContent:'',value:'',hidden:true,disabled:false,handlers:{},children:[],dataset:{},
     addEventListener(name,fn){this.handlers[name]=fn;},replaceChildren(){this.textContent='';this.children=[];},append(node){this.children.push(node);},setAttribute(){}};}
-  const buttons=['chat','work','inbox'].map(tab=>Object.assign(element('button'),{dataset:{tab}}));
-  const view=()=>({conversation:[],assignments,research:[],alerts:[],canWrite:allowWrite});
+  const buttons=['today','chat','work','inbox'].map(tab=>Object.assign(element('button'),{dataset:{tab}}));
+  const view=()=>({conversation:[],assignments,research:[],alerts:[],canWrite:allowWrite,today});
   const privateApi={json:async()=>({domain:'fixture.auth0.com',clientId:'fixture_client_id',audience:'https://archer.example/api/dev',enrollmentOnly:false}),
     fingerprint:async()=> 'A'.repeat(64),
-    create:()=>({overview:async()=>{reads++;return view();},send:async()=>{sends++;if(blockedSend)throw blockedSend;return {status:'Completed'};},
+    create:()=>({overview:async()=>{reads++;if(refreshFailure)throw refreshFailure;return view();},send:async()=>{sends++;if(blockedSend)throw blockedSend;return {status:'Completed'};},
       receipt:async()=>{receipts++;if(receiptFailure)throw receiptFailure;return {status:'Not found'};}}),
     pending:async(method,id)=>{if(method==='get')return stored;if(method==='add'){assert.equal(stored,null);stored=id;}if(method==='delete'&&stored===id)stored=null;}
   };
@@ -93,7 +93,7 @@ async function uiHarness({saved=null,write=true,sendFailure,receiptFailure,assig
   await settle();assert.equal(el('workspace').hidden,false);
   async function click(id,event='click'){el(id).handlers[event]({preventDefault(){}});await settle();}
   return {el,click,counts:()=>({stored,sends,receipts}),write:value=>{allowWrite=value;},
-    sendFailure:value=>{blockedSend=value;},reads:()=>reads,refreshTick:async()=>{intervals[0]();await settle();},tab:async(name)=>{buttons.find(b=>b.dataset.tab===name).handlers.click();await settle();}};
+    sendFailure:value=>{blockedSend=value;},refreshFailure:value=>{refreshFailure=value;},reads:()=>reads,refreshTick:async()=>{intervals[0]();await settle();},tab:async(name)=>{buttons.find(b=>b.dataset.tab===name).handlers.click();await settle();}};
 }
 const unsubmitted=Object.assign(new Error('denied'),{notSubmitted:true,httpStatus:403});
 const ui=await uiHarness({sendFailure:unsubmitted});
@@ -150,6 +150,7 @@ assert.equal(groups[1].children.find(x=>x.tag==='a').href,'https://github.com/Gr
 assert.equal(groups[1].children.find(x=>x.tag==='details').children[1].textContent,'Clarify the export. This full detailed objective must remain available.');
 assert.equal(groups[2].textContent,'In progress');
 assert.equal(groups.at(-1).tag,'details');
+await work.tab('chat');
 const beforeRead=work.reads();
 await work.refreshTick();assert.equal(work.reads(),beforeRead,'no chat polling');
 await work.tab('work');await work.refreshTick();assert(work.reads()>beforeRead);
@@ -160,3 +161,24 @@ await work.refreshTick();assert.equal(work.el('discard').hidden,false,'refresh p
 assert.equal(work.counts().sends,0);
 console.log('PASS: Prioritized work cards, concise titles with original objective, stable read-only refresh and no paid/receipt retries');
 
+
+const dashboard=await uiHarness({today:{
+  asOfUtc:'2026-12-18T13:00:00Z',recommendedAction:'Review your drafts.',reviewCount:1,blockedCount:0,alertCount:1,
+  researchCompleted24Hours:2,activeCount:1,queuedCount:2,savedCount:3,unresolvedMessages:0,
+  estimatedAi24HoursUsd:0.0123,unpricedAi24Hours:1,recordedRevenueUsd:null,recordedExpensesUsd:24,
+  active:[],decisions:[],backlog:[]
+}});
+assert.equal(dashboard.el('today-content').hidden,false);
+assert.equal(dashboard.el('today-cost').textContent,'$0.0123');
+assert.equal(dashboard.el('today-revenue').textContent,'Not recorded');
+assert.match(dashboard.el('today-cost-note').textContent,/unpriced/);
+await dashboard.click('today-open');assert.equal(dashboard.counts().sends,0);
+dashboard.el('message').value='draft stays in memory';
+dashboard.refreshFailure(new Error('network interrupted'));await dashboard.click('refresh');
+assert.equal(dashboard.el('message').value,'draft stays in memory');
+assert.equal(dashboard.el('today-content').hidden,true);
+dashboard.refreshFailure(null);await dashboard.click('connect');
+assert.equal(dashboard.el('workspace').hidden,false);
+assert.equal(dashboard.el('message').value,'draft stays in memory');
+assert.equal(dashboard.counts().sends,0);
+console.log('PASS: Today is read-only; unknown cash stays unknown and a transient disconnect retains unsent text in memory');
