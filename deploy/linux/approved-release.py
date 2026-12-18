@@ -39,6 +39,9 @@ BASE = Path("/opt/archer")
 CONFIG = Path("/etc/archer")
 DATA = Path("/var/lib/archer/core")
 REPO = Path("/var/backups/archer/restic")
+START_BLOCK_NAME = ".release-start-blocked"
+GUARD_FILE = "90-archer-release-guard.conf"
+GUARD_TEXT = "[Unit]\nConditionPathExists=!/opt/archer/.release-start-blocked\n"
 CHECK = runpy.run_path(str(Path(__file__).with_name("geoshift-activation-readiness.py")))
 CLEAN_ENV = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": "/root"}
 
@@ -314,6 +317,16 @@ def fsync_dir(path):
         os.close(fd)
 
 
+def flush_tree(directory):
+    # Flush extracted bytes and directory entries before the first live rename.
+    # The archive is safe-extracted and root-owned; no candidate code executes.
+    for folder, dirs, files in os.walk(directory, topdown=False):
+        for name in files:
+            with (Path(folder) / name).open("rb") as f:
+                os.fsync(f.fileno())
+        fsync_dir(Path(folder))
+
+
 def record(path, data):
     with path.open("x", encoding="utf-8") as f:
         json.dump(data, f)
@@ -329,6 +342,21 @@ def move(source, destination):
     fsync_dir(destination.parent)
 
 
+def block_start(base):
+    marker = base / START_BLOCK_NAME
+    if marker.exists() or marker.is_symlink():
+        protected(marker, private=True)
+    else:
+        record(marker, {"reason": "incomplete code directory transition"})
+
+
+def allow_start(base):
+    marker = base / START_BLOCK_NAME
+    protected(marker, private=True)
+    marker.unlink()
+    fsync_dir(base)
+
+
 def rollback_files(base, transaction, old):
     for kind in KINDS:
         saved, live = transaction / ("previous-" + kind), base / kind
@@ -341,8 +369,12 @@ def rollback_files(base, transaction, old):
 
 
 def recover(base, transaction, old, stop_fn=stop, start_fn=start):
+    # A persistent start condition is installed on BOTH units. Keep it in
+    # place for every partial rename, including recovery after power loss.
+    block_start(base)
     stop_fn()
     rollback_files(base, transaction, old)
+    allow_start(base)
     start_fn()
     (base / ".release-pending.json").unlink()
     fsync_dir(base)
@@ -352,9 +384,15 @@ def install_verified(base, transaction, old, commit, check_fn=check_quiet, stop_
                      start_fn=start, backup_fn=backup):
     # A failed pre-stop check must not interrupt currently active work.
     check_fn()
+    # File and directory durability precedes the first live mutation.
+    for kind in KINDS:
+        flush_tree(transaction / kind)
+    fsync_dir(transaction)
+    fsync_dir(base)
     pending = base / ".release-pending.json"
     record(pending, {"commit": commit, "old": old})
     try:
+        block_start(base)
         stop_fn()
         check_fn()
         backup_fn(commit)
@@ -362,10 +400,15 @@ def install_verified(base, transaction, old, commit, check_fn=check_quiet, stop_
             require(source_id(base / kind) == old[kind], "Installed code changed during preparation.")
             move(base / kind, transaction / ("previous-" + kind))
             move(transaction / kind, base / kind)
+        require(all(source_id(base / kind) == commit for kind in KINDS),
+                "Candidate pair is incomplete.")
+        allow_start(base)
         start_fn()
     except BaseException:
         # Attempt recovery for ordinary errors and Ctrl-C. Power loss/SIGKILL
-        # leave a root-owned marker for deterministic manual recovery.
+        # leave a root-owned marker; mid-transition starts are blocked until
+        # the owner recovers. Once both trees are durable, a complete (but not
+        # necessarily health-checked) pair may start; never a partial pair.
         recover(base, transaction, old, stop_fn, start_fn)
         print("Candidate not installed; previous code restored. State and ledger were not rolled back.", flush=True)
         raise
@@ -374,13 +417,18 @@ def install_verified(base, transaction, old, commit, check_fn=check_quiet, stop_
     print("Approved release installed. Previous core/gateway retained; AI remains paused.", flush=True)
 
 
-def verify_units():
+def verify_units(systemd=Path("/etc/systemd/system"), run_fn=run):
     for unit, user, kind in zip(UNITS, ("archer", "archergateway"), KINDS):
-        protected(Path("/etc/systemd/system") / unit)
+        protected(systemd / unit)
+        guard = systemd / (unit + ".d") / GUARD_FILE
+        protected(guard.parent, directory=True)
+        protected(guard)
+        require(guard.read_text(encoding="ascii") == GUARD_TEXT,
+                "Install the reviewed persistent start guard: " + unit)
         for prop, expected in (("User", user), ("Group", user), ("WorkingDirectory", str(BASE / kind)),
-                               ("FragmentPath", "/etc/systemd/system/" + unit), ("DropInPaths", ""),
-                               ("NoNewPrivileges", "yes"), ("ProtectSystem", "strict")):
-            require(run("/usr/bin/systemctl", "show", "-p", prop, "--value", unit).decode().strip() == expected,
+                               ("FragmentPath", str(systemd / unit)), ("DropInPaths", str(guard)),
+                               ("NeedDaemonReload", "no"), ("NoNewPrivileges", "yes"), ("ProtectSystem", "strict")):
+            require(run_fn("/usr/bin/systemctl", "show", "-p", prop, "--value", unit).decode().strip() == expected,
                     "Unexpected service configuration: " + unit + " " + prop)
 
 
@@ -418,7 +466,8 @@ def main():
             recover(BASE, transaction, marker["old"])
             print("Known-good code restored; state and spend ledger retained.")
             return
-        require(not pending.exists(), "Unfinished release transaction; run owner-approved recover first.")
+        require(not pending.exists() and not (BASE / START_BLOCK_NAME).exists(),
+                "Unfinished release transaction; run owner-approved recover first.")
         require(valid_commit(args.commit) and valid_digest(args.sha256) and valid_commit(args.previous_core)
                 and valid_commit(args.previous_gateway) and min(args.build_run, args.package_run, args.artifact) > 0,
                 "Exact release and installed identities required.")
