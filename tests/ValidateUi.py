@@ -330,7 +330,9 @@ assert "DevelopmentDeliverableGate.Check(" in WORKER, "CI completion checks owne
 assert 'b.DeliverableStatus = !audit.EvidencePresent' in WORKER and '"Missing evidence"' in WORKER, "Deliverable readiness comes from evidence, not only green CI"
 assert "DevelopmentBatchPolicy.CompleteCi(b, t, \"Blocked\"" in WORKER, "Missing requested artifacts fail closed without another paid attempt"
 assert "DeliverableStatus" in MODELS, "Persisted state contains the audit outcome"
-assert "DevelopmentDeliverableGate.RequirePlannedEvidence(" in AI, "Planning rejects omitted explicit regression work"
+POLICY = (ROOT.parent / "Services" / "ProjectPolicy.cs").read_text(encoding="utf-8")
+planning_outcome = POLICY.split("public static ProjectPlanDraft ValidatePlanningOutcome(", 1)[1].split("public static bool SameInitialPlanningClaim(", 1)[0]
+assert "ProjectPolicy.ValidatePlanningOutcome(" in AI and "DevelopmentDeliverableGate.RequirePlannedEvidence(" in planning_outcome, "Planning rejects omitted explicit regression work through the shared outcome validator"
 assert "homeDevelopmentAudit" in JS and "deliverableStatus === 'Missing evidence'" in JS, "Home UI displays missing deliverables distinctly"
 
 assert "allowAdditiveRegressionTest: true" in JS and "expectedHeadSha: approval.headSha" in JS, "Browser must send explicit test scope and immutable expected head"
