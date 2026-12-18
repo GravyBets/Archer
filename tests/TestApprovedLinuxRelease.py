@@ -251,6 +251,49 @@ class TransactionTests(unittest.TestCase):
                     self.assertFalse((base/release.START_BLOCK_NAME).exists())
                     self.assertTrue(all(release.source_id(base/kind)==sha for kind,sha in self.old.items()))
                 release.recover(base,transaction,self.old,lambda:None,safe_start)
+    def test_approved_rollback_after_success_preserves_original_and_new_state(self):
+        self.install()
+        self.state.write_text("new-state-after-success")
+        transaction=release.prepare_rollback(self.base,NEW,self.old)
+        release.install_verified(self.base,transaction,{kind:NEW for kind in release.KINDS},NEW,
+            check_fn=lambda:None,stop_fn=lambda:None,start_fn=lambda:None,backup_fn=lambda _:None,target=self.old)
+        for kind, old in self.old.items():
+            self.assertEqual(release.source_id(self.base/kind),old)
+            self.assertEqual(release.source_id(self.transaction/("previous-"+kind)),old)
+            self.assertEqual(release.source_id(transaction/("previous-"+kind)),NEW)
+        self.assertEqual(self.state.read_text(),"new-state-after-success")
+        self.assertFalse((self.base/release.START_BLOCK_NAME).exists())
+    def test_rollback_rejects_changed_pair_or_wrong_approval(self):
+        self.install()
+        with self.assertRaises(release.Rejected):
+            release.prepare_rollback(self.base,NEW,{"core":OLD_GATEWAY,"gateway":OLD_CORE})
+        (self.base/"core/SOURCE_COMMIT").write_text(OLD_CORE)
+        with self.assertRaises(release.Rejected):release.prepare_rollback(self.base,NEW,self.old)
+    def test_failed_rollback_restores_current(self):
+        self.install()
+        transaction=release.prepare_rollback(self.base,NEW,self.old)
+        def fail_previous():
+            if release.source_id(self.base/"core")==OLD_CORE:raise release.Rejected("health")
+        with self.assertRaises(release.Rejected):
+            release.install_verified(self.base,transaction,{kind:NEW for kind in release.KINDS},NEW,
+                check_fn=lambda:None,stop_fn=lambda:None,start_fn=fail_previous,
+                backup_fn=lambda _:None,target=self.old)
+        self.assertTrue(all(release.source_id(self.base/kind)==NEW for kind in release.KINDS))
+        self.assertFalse((self.base/".release-pending.json").exists())
+    def test_rollback_recovery_journal(self):
+        self.install()
+        transaction=release.prepare_rollback(self.base,NEW,self.old)
+        current={kind:NEW for kind in release.KINDS}
+        marker={"commit":NEW,"old":current,"transaction":transaction.name}
+        self.assertEqual(release.recovery_transaction(self.base,marker),transaction)
+        with self.assertRaises(release.Rejected):
+            release.recovery_transaction(self.base,{**marker,"transaction":"../elsewhere"})
+        release.record(self.base/".release-pending.json",marker)
+        release.block_start(self.base)
+        release.move(self.base/"core",transaction/"previous-core")
+        release.recover(self.base,transaction,current,lambda:None,lambda:None)
+        self.assertTrue(all(release.source_id(self.base/kind)==NEW for kind in release.KINDS))
+        self.assertFalse((self.base/release.START_BLOCK_NAME).exists())
     def test_failed_rollback_health_preserves_marker(self):
         def always_fail(): raise release.Rejected("health")
         with self.assertRaises(release.Rejected): self.install(start=always_fail)
