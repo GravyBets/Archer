@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const encoder = new TextEncoder();
-  const routes = new Map([['/v1/overview','GET'],['/v1/message','POST'],['/v1/receipt','POST']]);
+  const routes = new Map([['/v1/overview','GET'],['/v1/message','POST'],['/v1/receipt','POST'],['/v1/review','POST']]);
   const hex = bytes => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2,'0')).join('').toUpperCase();
   const b64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)));
   async function rawPublic(record) {
@@ -83,12 +83,13 @@
       // After this boundary even a transport error may mean the server
       // received the request. Never resend automatically.
       const response = await request(path,method,token,body,headers);
-      return path === '/v1/overview' ? {...response, canWrite:challenge.canWrite === true} : response;
+      return path === '/v1/overview' ? {...response, canWrite:challenge.canWrite === true, canReview:challenge.canReview === true && response.reviewEnabled === true} : response;
     }
     return Object.freeze({
       overview:()=>signed('/v1/overview'),
       send:(message,requestId)=>signed('/v1/message',{requestId,message,voiceMode:false}),
-      receipt:requestId=>signed('/v1/receipt',{requestId})
+      receipt:requestId=>signed('/v1/receipt',{requestId}),
+      acceptReview:c=>signed('/v1/review',{projectId:c.projectId,objectiveId:c.objectiveId,batchId:c.batchId,expectedHeadSha:c.headSha,confirm:true})
     });
   }
 
@@ -120,3 +121,4 @@
   }
   globalThis.ArcherPrivatePocket = Object.freeze({create,fingerprint,json,pending});
 })();
+
