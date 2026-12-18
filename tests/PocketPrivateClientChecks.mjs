@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {webcrypto} from 'node:crypto';
+import vm from 'node:vm';
+const crypto=webcrypto;
+const code=readFileSync(new URL('../Archer.PrivateGateway/pocket/private-client.js',import.meta.url),'utf8');
+const ctx={crypto,TextEncoder,TextDecoder,Uint8Array,btoa,AbortController,setTimeout,clearTimeout,fetch:globalThis.fetch};
+vm.createContext(ctx);vm.runInContext(code,ctx);
+const api=ctx.ArcherPrivatePocket;
+const pair=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify']);
+const raw=new Uint8Array(await crypto.subtle.exportKey('raw',pair.publicKey));
+const hex=b=>Buffer.from(b).toString('hex').toUpperCase();
+assert.equal(await api.fingerprint(pair),hex(await crypto.subtle.digest('SHA-256',raw)));
+const calls=[];let mismatch=false;let fail=false;let challenge;
+const reply=(obj,status=200)=>new Response(JSON.stringify(obj),{status,headers:{'content-type':'application/json'}});
+const fetcher=async (path,req)=>{
+  calls.push(path);
+  assert.equal(req.credentials,'omit');assert.equal(req.redirect,'error');assert.equal(req.cache,'no-store');
+  assert.equal(req.headers.Authorization,'Bearer test-only-token');
+  if(path==='/v1/challenge'){
+    challenge={...JSON.parse(req.body),ticket:'A'.repeat(48),nonce:'B'.repeat(64)};
+    return reply(mismatch?{...challenge,path:'/api/state'}:challenge);
+  }
+  assert.equal(path,challenge.path);assert.equal(req.method,challenge.method);
+  assert.equal(hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(req.body||''))),challenge.bodyHash);
+  assert.equal(req.headers['X-Archer-Ticket'],challenge.ticket);
+  assert.deepEqual(Buffer.from(req.headers['X-Archer-Key'],'base64'),Buffer.from(raw));
+  const payload=['ARCHER_PRIVATE_V1',challenge.ticket,challenge.nonce,challenge.method,challenge.path,challenge.bodyHash].join('\n');
+  assert(await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},pair.publicKey,Buffer.from(req.headers['X-Archer-Proof'],'base64'),new TextEncoder().encode(payload)));
+  if(fail)throw new Error('synthetic disconnect');
+  return reply(path==='/v1/overview'?{conversation:[],assignments:[],research:[],alerts:[]}:{status:'Completed'});
+};
+const c=api.create(async()=> 'test-only-token',async()=>pair,fetcher);
+assert.equal((await c.overview()).conversation.length,0);
+const id='12345678-1234-4234-8234-123456789abc';
+assert.equal((await c.send('hello',id)).status,'Completed');
+assert.equal((await c.receipt(id)).status,'Completed');
+assert.deepEqual(calls,['/v1/challenge','/v1/overview','/v1/challenge','/v1/message','/v1/challenge','/v1/receipt']);
+mismatch=true;await assert.rejects(c.overview());assert.equal(calls.at(-1),'/v1/challenge');
+mismatch=false;fail=true;
+const before=calls.length;await assert.rejects(c.send('one attempt',id));assert.equal(calls.length,before+2);
+assert.equal(calls.at(-1),'/v1/message');
+await assert.rejects(api.json(reply({data:'x'.repeat(8192)}),100));
+await assert.rejects(api.json(reply({error:'denied'},403)));
+console.log('PASS: Browser device raw P-256 fingerprint, exact signed route/body, same-origin no-cache requests, challenge rejection, size bounds and no automatic paid retry');

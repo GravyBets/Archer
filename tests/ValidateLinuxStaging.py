@@ -32,10 +32,11 @@ for name,valid,invalid in (
     ("ARCHER_PRIVATE_HOST", ["archer.owner.ts.net"], ["public.example.com","archer.ts.net.evil.com","REPLACE_WITH_APPROVED_PRIVATE_TS_HOST"]),
     ("ARCHER_PRIVATE_AUTH0_DOMAIN", ["dev-example.us.auth0.com"], ["auth0.example.com","missing"]),
     ("ARCHER_PRIVATE_NATIVE_CLIENT_ID", ["owner_client_123456"], ["short"]),
+    ("ARCHER_PRIVATE_POCKET_CLIENT_ID", ["owner_pocket_123456"], ["short"]),
     ("ARCHER_PRIVATE_OWNER_SUBJECT", ["auth0|owner_123"], ["someone@example.com","auth0|"]),
     ("ARCHER_COMPANION_DEVICE_SHA256", ["A"*64], ["test-fingerprint","A"*63]),
 ):
-    match=re.search(r"^  check_gateway_field "+name+r" '([^']+)'$",preflight,re.M)
+    match=re.search(r"^ +check_gateway_field "+name+r" '([^']+)'$",preflight,re.M)
     assert match, "Incomplete shell regex for "+name
     regex=re.compile(match.group(1))
     for value in valid: assert regex.fullmatch(value), "Valid "+name+" rejected"

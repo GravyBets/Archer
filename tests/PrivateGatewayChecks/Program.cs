@@ -54,3 +54,34 @@ Check(!Auth0OwnerClaimPolicy.AcceptValidatedClaims(Claims("auth0|other","example
 Check(!Auth0OwnerClaimPolicy.AcceptValidatedClaims(Claims("auth0|fixture","wrong_client_id"),settings.Owner),"wrong OAuth client rejected");
 config["ARCHER_PRIVATE_HOST"]="public.example.com";
 try { PrivateSettings.Load(k=>config.GetValueOrDefault(k)); throw new Exception("Public hostname accepted"); } catch(InvalidOperationException) { Check(true,"private gateway hostname required"); }
+
+config["ARCHER_PRIVATE_HOST"]="archer.owner.ts.net";
+Check(PocketBoundary.Allows(settings,settings.Host,"POST",DeviceProof.Message,null,false,0),"native client accepts no-Origin requests");
+Check(!PocketBoundary.Allows(settings,settings.Host,"POST",DeviceProof.Message,"https://"+settings.Host,false,0),"native client still rejects browser Origin");
+config["ARCHER_PRIVATE_CLIENT_MODE"]="pocket";
+config.Remove("ARCHER_PRIVATE_NATIVE_CLIENT_ID");
+config["ARCHER_PRIVATE_POCKET_CLIENT_ID"]="example_pocket_client";
+config["ARCHER_PRIVATE_POCKET_ENROLLMENT_ONLY"]="true";
+config.Remove("ARCHER_COMPANION_DEVICE_SHA256");
+var enrollment=PrivateSettings.Load(k=>config.GetValueOrDefault(k));
+var origin="https://"+enrollment.Host;
+Check(enrollment.Pocket&&enrollment.EnrollmentOnly,"Pocket enrollment-only is explicit");
+Check(PocketBoundary.Allows(enrollment,enrollment.Host,"GET","/",null,true,300),"OAuth callback can load only Pocket shell");
+Check(!PocketBoundary.Allows(enrollment,enrollment.Host,"POST","/v1/challenge",origin,false,0),"enrollment cannot obtain API challenge");
+Check(!PocketBoundary.Allows(enrollment,enrollment.Host,"GET",DeviceProof.Overview,null,false,0),"enrollment cannot read core");
+config["ARCHER_PRIVATE_POCKET_ENROLLMENT_ONLY"]="false";
+try { PrivateSettings.Load(k=>config.GetValueOrDefault(k)); throw new Exception("Unpinned device accepted"); } catch(InvalidOperationException) { Check(true,"active Pocket must pin a device"); }
+config["ARCHER_COMPANION_DEVICE_SHA256"]=fingerprint;
+var pocket=PrivateSettings.Load(k=>config.GetValueOrDefault(k));
+Check(Auth0OwnerClaimPolicy.AcceptValidatedClaims(Claims("auth0|fixture","example_pocket_client"),pocket.Owner),"exact SPA owner claim");
+Check(!Auth0OwnerClaimPolicy.AcceptValidatedClaims(Claims("auth0|fixture","example_native_client"),pocket.Owner),"native credentials not accepted in browser mode");
+Check(PocketBoundary.Allows(pocket,pocket.Host,"POST",DeviceProof.Message,origin,false,0),"exact same-origin message");
+foreach(var rejected in new string?[]{null,"null","https://evil.example","https://"+pocket.Host+".evil.example"})
+    Check(!PocketBoundary.Allows(pocket,pocket.Host,"POST",DeviceProof.Message,rejected,false,0),"wrong/missing Origin rejected");
+Check(!PocketBoundary.Allows(pocket,"localhost","GET",DeviceProof.Overview,null,false,0),"browser API rejects loopback Host");
+Check(!PocketBoundary.Allows(pocket,pocket.Host,"POST",DeviceProof.Message,origin,true,5),"API queries rejected");
+Check(!PocketBoundary.Allows(pocket,pocket.Host,"GET","/api/state",null,false,0),"no desktop admin upstream");
+Check(!PocketBoundary.Allows(pocket,pocket.Host,"GET","/pocket.js",null,true,10),"assets reject queries");
+Check(!PocketBoundary.Allows(pocket,pocket.Host,"GET","/",null,true,4097),"oversize callback rejected");
+config["ARCHER_PRIVATE_NATIVE_CLIENT_ID"]="example_native_client";
+try { PrivateSettings.Load(k=>config.GetValueOrDefault(k)); throw new Exception("Dual clients accepted"); } catch(InvalidOperationException) { Check(true,"browser and native clients cannot be combined"); }

@@ -99,7 +99,19 @@ if [[ -f "$core" && -f "$gateway" ]]; then
   }
   check_gateway_field ARCHER_PRIVATE_HOST '^[a-z0-9][a-z0-9.-]+\.ts\.net$'
   check_gateway_field ARCHER_PRIVATE_AUTH0_DOMAIN '^[a-z0-9][a-z0-9.-]+\.auth0\.com$'
-  check_gateway_field ARCHER_PRIVATE_NATIVE_CLIENT_ID '^[A-Za-z0-9_-]{12,128}$'
+  client_mode="$(read_env_value "$gateway" ARCHER_PRIVATE_CLIENT_MODE)"
+  case "$client_mode" in
+    ''|native)
+      check_gateway_field ARCHER_PRIVATE_NATIVE_CLIENT_ID '^[A-Za-z0-9_-]{12,128}$'
+      [[ -z "$(read_env_value "$gateway" ARCHER_PRIVATE_POCKET_CLIENT_ID)" ]] || fail 'Native mode must not authorize Pocket SPA'
+      ;;
+    pocket)
+      check_gateway_field ARCHER_PRIVATE_POCKET_CLIENT_ID '^[A-Za-z0-9_-]{12,128}$'
+      [[ -z "$(read_env_value "$gateway" ARCHER_PRIVATE_NATIVE_CLIENT_ID)" ]] || fail 'Pocket mode must not authorize Native'
+      grep -qx 'ARCHER_PRIVATE_POCKET_ENROLLMENT_ONLY=false' "$gateway" || fail 'Pocket setup has not approved a device'
+      ;;
+    *) fail 'Unrecognized private client mode';;
+  esac
   check_gateway_field ARCHER_PRIVATE_OWNER_SUBJECT '^auth0\|[A-Za-z0-9_-]{1,120}$'
   check_gateway_field ARCHER_COMPANION_DEVICE_SHA256 '^[A-Fa-f0-9]{64}$'
   if grep -q '^ARCHER_COMPANION_BRIDGE_KEY=' "$core"; then

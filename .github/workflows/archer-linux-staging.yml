@@ -52,12 +52,14 @@ jobs:
           test -f "$release/core/Archer.MissionControl.dll"
           test -f "$release/core/wwwroot/index.html"
           test -f "$release/gateway/Archer.PrivateGateway.dll"
+          test -s "$release/gateway/pocket/auth0-spa-js.production.js"
+          test -s "$release/gateway/pocket/index.html"
           test -f "$release/SOURCE_COMMIT"
           test "$(cat "$release/SOURCE_COMMIT")" = "$(git rev-parse HEAD)"
           mkdir -p "$release/setup" dist
           cp deploy/linux/*.service deploy/linux/*.timer deploy/linux/*.example \
              deploy/linux/preflight.sh deploy/linux/stage-core.sh deploy/linux/core-readiness.sh \
-             deploy/linux/geoshift-activation-readiness.py deploy/linux/README.md "$release/setup/"
+             deploy/linux/geoshift-activation-readiness.py deploy/linux/stage-pocket.sh deploy/linux/approve-pocket.py deploy/linux/README.md "$release/setup/"
           tar --sort=name --owner=0 --group=0 --numeric-owner \
               -czf dist/Archer-Linux-Staging.tar.gz -C "$release" .
           (cd dist && sha256sum Archer-Linux-Staging.tar.gz > SHA256SUMS)
