@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const keys = globalThis.ArcherPocketDeviceKeys, api = globalThis.ArcherPrivatePocket;
   const terminal = new Set(['Completed','Interrupted','Limit reached','Conflict']);
-  let auth, client, config, device, busy=false, connected=false, signedIn=false, pendingId=null, canWrite=false, sending=false, selectedTab='chat';
+  let auth, client, config, device, busy=false, connected=false, signedIn=false, pendingId=null, canWrite=false, canReview=false, sending=false, selectedTab='chat';
   let rendered={};
   const say = text => { $('notice').textContent=text; };
   function controls() {
@@ -27,9 +27,10 @@
     $('discard').disabled=busy;
   }
   function clearPrivate() {
-    connected=false;canWrite=false;rendered={};
+    connected=false;canWrite=false;canReview=false;rendered={};
     $('work-summary').textContent='';$('work-count').hidden=true;$('work-count').textContent='';
-    for (const id of ['messages','assignments','research','alerts','briefing','receipt-status']) $(id).replaceChildren();
+    $('inbox-count').hidden=true;$('inbox-count').textContent='';$('daily-report-panel').hidden=true;
+    for (const id of ['messages','assignments','research','alerts','briefing','work-digest','daily-report-date','daily-report-text','receipt-status']) $(id).replaceChildren();
     $('message').value=''; $('connection').textContent='Not connected';
     controls();
   }
@@ -76,6 +77,20 @@
         item(el,'p',a.verifiedTasks+' of '+a.totalTasks+' tasks verified','muted');
       }
       if(a.status==='ready for review')link(el,a.reviewUrl,'Review on GitHub');
+      const c=a.reviewCandidate;
+      const guid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
+      if(canReview&&a.status==='ready for review'&&c&&c.objectiveId===a.id&&
+        [c.projectId,c.objectiveId,c.batchId].every(guid)&&/^[0-9a-f]{40}$/i.test(c.headSha)&&
+        Number.isInteger(c.pullRequestNumber)&&c.pullRequestNumber>0&&a.reviewUrl==='https://github.com/GravyBets/GeoShift/pull/'+c.pullRequestNumber){
+        const button=item(el,'button','Mark reviewed','review-accept');
+        button.addEventListener('click',()=>doWork(async()=>{
+          if(!connected||!canReview)return;
+          if(!window.confirm('Have you reviewed the exact GitHub draft? This marks the assignment accepted in Archer. It does not merge or deploy. Dependent work may become eligible under existing authorizations.'))return;
+          const result=await client.acceptReview(c);
+          if(result.status!=='Accepted')throw Error('Review unavailable');
+          await refresh();say('Accepted in Archer. No code was merged or deployed.');
+        },'Review status unavailable. Refresh before trying again.'));
+      }
       if(a.status==='needs attention')link(el,a.inspectionUrl,'Inspect on GitHub');
       if(a.deliverableDetail||title!==a.title){
         const d=item(el,'details','');item(d,'summary','Assignment details');
@@ -96,7 +111,7 @@
       if(!data.conversation.length)item(messages,'p','No conversations yet.','muted');
       messages.scrollTop=nearBottom?messages.scrollHeight:scroll;
     }
-    if(changed('assignments',data.assignments)){
+    if(changed('assignments',[data.assignments,canReview])){
       const assignments=$('assignments');assignments.replaceChildren();
       const groups={review:[],active:[],history:[]};
       for(const a of data.assignments.slice().reverse())groups[groupFor(a.status)].push(a);
@@ -118,10 +133,25 @@
     }
     if(changed('alerts',data.alerts)){
       const alerts=$('alerts');alerts.replaceChildren();
-      for(const a of data.alerts){const el=item(alerts,'article','','entry');item(el,'h3',a.title);item(el,'p',a.priority,'muted');item(el,'p',a.summary);}
-      if(!data.alerts.length)item(alerts,'p','No recorded alerts.','muted');
+      const current=data.alerts.filter(a=>!a.resolvedAtUtc&&!a.acknowledgedAtUtc&&a.priority!=='Information');
+      const history=data.alerts.filter(a=>!current.includes(a));
+      $('inbox-count').textContent=String(current.length);$('inbox-count').hidden=current.length===0;
+      function show(parent,a){const el=item(parent,'article','','entry');item(el,'h3',a.title);
+        item(el,'p',a.resolvedAtUtc?'Resolved':a.acknowledgedAtUtc?'Acknowledged':a.priority,'muted');
+        item(el,'p',a.summary);}
+      for(const a of current)show(alerts,a);
+      if(!current.length)item(alerts,'p','No recorded decisions waiting.','muted');
+      if(history.length){const d=item(alerts,'details','','history');item(d,'summary','Other updates ('+history.length+')');for(const a of history)show(d,a);}
     }
-    if(changed('briefing',data.overnightSummary))$('briefing').textContent=data.overnightSummary||'No briefing available.';
+    if(changed('briefing',data.overnightSummary))$('briefing').textContent=data.overnightSummary||'No recent work summary available.';
+    if(changed('workDigest',data.workSummary??null))$('work-digest').textContent=typeof data.workSummary==='string'?data.workSummary:'';
+    if(changed('dailyReport',data.latestDailyReport??null)){
+      const report=data.latestDailyReport;
+      const valid=typeof report?.text==='string'&&typeof report.localDay==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(report.localDay);
+      $('daily-report-panel').hidden=!valid;
+      $('daily-report-date').textContent=valid?'Saved report · '+report.localDay:'';
+      $('daily-report-text').textContent=valid?report.text:'';
+    }
   }
   async function discover() {
     // Config contains only public OAuth identifiers and an enrollment flag.
@@ -136,7 +166,7 @@
     if(!signedIn||!device)return;
     await discover();
     if(config.enrollmentOnly){clearPrivate();$('setup-message').textContent='Waiting for your server to approve this device.';return;}
-    const view=await client.overview();render(view);canWrite=view.canWrite===true;
+    const view=await client.overview();canWrite=view.canWrite===true;canReview=config.reviewEnabled===true&&view.canReview===true;render(view);
     const prior=pendingId;pendingId=await api.pending('get')||null;
     connected=true;$('connection').textContent=(canWrite?'Chat ready':'Read only')+' · '+new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
     if(prior!==pendingId||!pendingId){$('receipt-status').textContent='';$('discard').hidden=true;}
@@ -163,7 +193,7 @@
       await discover();
       auth=await globalThis.auth0.createAuth0Client({
         domain:config.domain,clientId:config.clientId,cacheLocation:'memory',useRefreshTokens:false,
-        authorizationParams:{audience:config.audience,scope:'openid profile email conversation:read conversation:write',redirect_uri:location.origin+'/'}
+        authorizationParams:{audience:config.audience,scope:'openid profile email conversation:read conversation:write'+(config.reviewEnabled===true?' review:accept':''),redirect_uri:location.origin+'/'}
       });
       const query=new URLSearchParams(location.search);
       if(query.has('error')||query.has('code')||query.has('state')){
@@ -270,3 +300,4 @@
   addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
   void start();
 })();
+
