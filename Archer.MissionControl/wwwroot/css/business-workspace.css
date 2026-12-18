@@ -160,3 +160,33 @@
   .owner-next-step{padding:12px;flex-wrap:wrap}
   .owner-next-step .button{width:100%}
 }
+
+
+/* Owner Today: one readable next decision and a bounded read-only work queue. */
+.today-next{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:20px;margin-bottom:16px}
+.today-next h2{font-size:1.18rem;line-height:1.4;margin:0 0 5px}
+.today-next p,.today-list>p{font-size:.88rem;color:var(--muted,#a9b8c5);margin:4px 0}
+.today-next .button{flex-shrink:0}
+.today-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 20px}
+.today-metric{padding:18px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.today-metric span,.today-metric small{font-size:.8rem;color:var(--muted,#a9b8c5)}
+.today-metric strong{font-size:clamp(1.2rem,2vw,1.7rem);font-weight:670;overflow-wrap:anywhere}
+.today-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+.today-list{padding:18px;min-width:0}
+.today-list-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.today-list-head h2{font-size:1.06rem;margin:0}
+.today-list-head .button{min-height:36px;font-size:.82rem}
+.today-work-item{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:5px 10px;padding:13px 0;border-bottom:1px solid rgba(140,170,190,.18)}
+.today-work-item:last-child{border-bottom:0}
+.today-work-item strong{font-size:.82rem;color:#7fd9ce}
+.today-work-item p{grid-column:1;font-size:.93rem;line-height:1.4;margin:0;overflow-wrap:anywhere}
+.today-work-item small{grid-column:1;font-size:.78rem;color:var(--muted,#a9b8c5)}
+.today-work-item .button{grid-column:2;grid-row:1/span 3;align-self:center;min-height:40px;font-size:.83rem}
+.today-empty{font-size:.9rem;color:var(--muted,#a9b8c5);padding:10px 0}
+@media(max-width:1100px){.today-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.today-columns{grid-template-columns:1fr}.today-next{align-items:stretch;flex-direction:column}.today-metric{padding:12px}}
+
+.queue-saved-choice{display:flex;align-items:flex-start;gap:9px;line-height:1.4;margin:9px 0;padding:9px;border:1px solid rgba(140,170,190,.18);border-radius:8px}
+.queue-saved-choice input{flex:0 0 auto;width:18px;height:18px;margin:2px 0}
+.queue-saved-choice span{min-width:0;overflow-wrap:anywhere}
+#queueSavedButton{margin-top:10px}
