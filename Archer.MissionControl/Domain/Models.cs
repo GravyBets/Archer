@@ -375,6 +375,8 @@ public sealed class ProjectObjective
     public bool Continuous { get; set; }
     public string PlanningState { get; set; } = "Not delegated";
     public string? PlanningDetail { get; set; }
+    // Last locally materialized review/blocker event; survives inbox pruning and restart.
+    public string? LastOwnerNoticeKey { get; set; }
 }
 public sealed class ProjectMemoryEntry
 {
@@ -417,3 +419,4 @@ public sealed class SandboxEvidence
     public string Detail { get; set; } = "";
     public DateTimeOffset RecordedAtUtc { get; set; } = DateTimeOffset.UtcNow;
 }
+
