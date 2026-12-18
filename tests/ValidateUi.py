@@ -274,7 +274,7 @@ assert 'Get-Event -SourceIdentifier' in NATIVE_VOICE
 assert 'class="archer-home-primary"' in HTML
 assert 'class="archer-presence-column"' in HTML
 def pane(name):
-    return HTML.split(f'id="{name}View"', 1)[1].split('<section id=', 1)[0]
+    return re.split(r'<section id="[A-Za-z]+View"', HTML.split(f'id="{name}View"', 1)[1], maxsplit=1)[0]
 
 assert 'id="chatMessages"' in pane("archer")
 assert 'id="homeDevelopmentPulse"' in pane("developer")
@@ -365,3 +365,24 @@ assert "JSON.stringify({ message, voiceMode, directOwnerInput: !mobileSource })"
 assert "document.addEventListener('visibilitychange'" in HOME_JS
 
 assert "en-gb" in HOME_JS.lower()
+
+# Owner experience: common work should not require opening advanced tools.
+assert HTML.index('id="ownerSpending"') < HTML.index('id="usageDetails"')
+assert HTML.index('id="spendSaveButton"') < HTML.index('id="cashRecords"')
+dev = pane("developer")
+assert dev.index('id="managedProjectSelect"') < dev.index('id="projectObjectiveText"') < dev.index('id="developmentBatchList"')
+assert dev.index('id="projectObjectives"') < dev.index('id="manualPlanDetails"') < dev.index('id="developmentSettings"')
+assert 'id="projectRecovery"' in dev
+assert "recoveryList.append(recovery)" in DEVELOPMENT_JS
+assert 'Full objective' in DEVELOPMENT_JS, "Do not discard the owner's actual requested scope"
+for target in re.findall(r'data-scroll-to="([^"]+)"', HTML):
+    assert target in page.ids, f"Broken quick link: {target}"
+assert "function scrollToOwnerSection" in JS
+assert "sprint.researchMissionId" in JS and "sprint.projectId" in JS
+assert "link.setAttribute('aria-current', 'page')" in JS
+assert "then(refreshOwnerNumbers)" in JS and "renderUsage(await api('/api/usage')" in JS
+OWNER_CSS = (ROOT / "css" / "business-workspace.css").read_text(encoding="utf-8")
+assert ".workspace-form input[type=checkbox]" in OWNER_CSS
+assert "#fundingForm .voice-toggle" in OWNER_CSS
+assert ".view .archer-work-pulse" in CSS
+print("PASS: owner navigation, visible assignments, budget placement and read-only refresh checks")

@@ -243,3 +243,24 @@ renderMission([]);
 assert.equal(elt('homeMissionPulse').hidden,true);
 
 console.log('PASS: live work meters reflect verified development/mission steps, show setup blockers and never expose an untrusted review link.');
+
+// Switching projects must never show (or preflight) the other project's draft.
+const geoId='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+const archerId='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+const geo={id:geoId,name:'GeoShift',repository:'GravyBets/GeoShift',objectives:[{id:'geo',description:'GeoShift task',planningState:'Delegated',createdAtUtc:'2026-11-22'}]};
+const archer={id:archerId,name:'Archer',repository:'GravyBets/Archer',objectives:[{id:'archer',description:'Archer task',planningState:'Planning',createdAtUtc:'2026-11-23'}]};
+sandbox.appState.projectReadiness=[{id:geoId,name:geo.name,repository:geo.repository,enabled:true},{id:archerId,name:archer.name,repository:archer.repository,enabled:true}];
+elt('managedProjectSelect').value=geoId;
+render({projects:[geo,archer],developmentBatches:[]});
+assert.equal(elt('homeDevelopmentLabel').textContent,'GeoShift');
+assert.match(elt('homeDevelopmentSourceVerify').textContent,/GeoShift/);
+assert.equal(elt('homeDevelopmentSource').dataset.repository,geo.repository);
+elt('managedProjectSelect').value=archerId;
+render({projects:[geo,archer],developmentBatches:[]});
+assert.equal(elt('homeDevelopmentLabel').textContent,'Archer');
+assert.equal(elt('homeDevelopmentSource').dataset.repository,archer.repository);
+archer.objectives=[];
+render({projects:[geo,archer],developmentBatches:[]});
+assert.equal(elt('homeDevelopmentStatus').textContent,'IDLE');
+assert.equal(elt('homeDevelopmentSource').hidden,false,'Verify source is available before any objective exists');
+console.log('PASS: selected project limits the visible pulse and source verification; no assignment required.');
