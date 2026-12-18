@@ -789,6 +789,44 @@ var dailyView = System.Text.Json.JsonSerializer.SerializeToElement(CompanionBrid
 Check(dailyView.GetProperty("latestDailyReport").GetProperty("text").GetString()!.Length == 6000, "phone briefing bounded");
 Check(!CompanionBridge.ReviewsEnabled && dailyView.GetProperty("assignments")[0].GetProperty("reviewCandidate").ValueKind == System.Text.Json.JsonValueKind.Null, "review opt-in off by default");
 
+// Executive summary is factual, bounded and side-effect-free; saved plans are not active.
+var executiveState = new ArcherState();
+var executiveProject = ProjectPolicy.Register(GeoShiftConversationSetup.Profile());
+executiveState.Projects.Add(executiveProject);
+var pausedObjective = new ProjectObjective { Description = "Expired authorization", PlanningState = "Delegated", DelegatedUntilUtc = now.AddMinutes(-1) };
+executiveProject.Objectives.Add(pausedObjective);
+executiveProject.Objectives.Add(new ProjectObjective { Description = "Saved objective" });
+executiveState.Missions.Add(new Mission { Title = "Fixture mission", Tasks = [
+    new MissionTask { Status = "Completed", CompletedAtUtc = now.AddHours(-1) },
+    new MissionTask { Status = "Completed", CompletedAtUtc = now.AddDays(-2) },
+    new MissionTask { Status = "Running" } ] });
+executiveState.CompanionReceipts.Add(new CompanionReceipt { Status = "Pending", CreatedAtUtc = now.AddMinutes(-6) });
+var executive = OwnerToday.Build(executiveState, now, 0.0123m, 1);
+Check(executive.ActiveCount == 1 && executive.QueuedCount == 0 && executive.SavedCount == 2 &&
+    executive.ResearchCompleted24Hours == 1 && executive.UnresolvedMessages == 1 &&
+    executive.EstimatedAi24HoursUsd == 0.0123m && executive.UnpricedAi24Hours == 1 &&
+    executive.RecordedRevenueUsd is null && executive.RecordedExpensesUsd is null,
+    "executive view distinguishes real active steps, expired authorization, unknown cash and priced usage");
+Check(pausedObjective.PlanningState == "Delegated" && executiveState.CompanionReceipts[0].Status == "Pending",
+    "executive recommendations do not reauthorize or retry work");
+var queuedFirst = new ProjectObjective { Description = "First saved objective" };
+var queuedSecond = new ProjectObjective { Description = "Dependent objective", DependsOn = [queuedFirst.Id] };
+executiveProject.Objectives.AddRange([queuedFirst,queuedSecond]);
+Check(!ProjectPolicy.QueueSavedObjectives(executiveState,executiveProject,[queuedFirst.Id,Guid.NewGuid()],false,now) &&
+    queuedFirst.PlanningState == "Not delegated", "queue request is atomic when one objective is invalid");
+Check(ProjectPolicy.QueueSavedObjectives(executiveState,executiveProject,[queuedFirst.Id,queuedSecond.Id],false,now) &&
+    queuedFirst.MaxCodingAttempts == 2 && queuedSecond.MaxPlanningCycles == 1 &&
+    queuedFirst.DelegatedUntilUtc == now.AddHours(24) &&
+    ProjectPolicy.CanPlanDelegated(executiveProject,queuedFirst,now) &&
+    !ProjectPolicy.CanPlanDelegated(executiveProject,queuedSecond,now),
+    "bounded owner queue waits for accepted dependencies");
+Check(!ProjectPolicy.QueueSavedObjectives(executiveState,executiveProject,[queuedFirst.Id],false,now.AddMinutes(1)) &&
+    queuedFirst.DelegatedUntilUtc == now.AddHours(24), "queue cannot renew or replay existing authority");
+queuedFirst.AcceptedAtUtc = now;
+Check(ProjectPolicy.CanPlanDelegated(executiveProject,queuedSecond,now) &&
+    !ProjectPolicy.CanPlanDelegated(executiveProject,queuedSecond,now.AddHours(25)), "dependency acceptance releases only still-authorized work");
+
+
 // A real owner spoke "Geo Shift" to the landing-page microphone. GeoShift
 // exists in GitHub but had not been registered in Archer's local state.
 var geoshiftRequest = "work on Geo Shift and improve the duplicate review workflow so skipped records are preserved correctly";
