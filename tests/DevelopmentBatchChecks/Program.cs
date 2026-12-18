@@ -793,8 +793,8 @@ Check(!CompanionBridge.ReviewsEnabled && dailyView.GetProperty("assignments")[0]
 var executiveState = new ArcherState();
 var executiveProject = ProjectPolicy.Register(GeoShiftConversationSetup.Profile());
 executiveState.Projects.Add(executiveProject);
-var pausedObjective = new ProjectObjective { Description = "Expired authorization", PlanningState = "Delegated", DelegatedUntilUtc = now.AddMinutes(-1) };
-executiveProject.Objectives.Add(pausedObjective);
+var expiredExecutiveObjective = new ProjectObjective { Description = "Expired authorization", PlanningState = "Delegated", DelegatedUntilUtc = now.AddMinutes(-1) };
+executiveProject.Objectives.Add(expiredExecutiveObjective);
 executiveProject.Objectives.Add(new ProjectObjective { Description = "Saved objective" });
 executiveState.Missions.Add(new Mission { Title = "Fixture mission", Tasks = [
     new MissionTask { Status = "Completed", CompletedAtUtc = now.AddHours(-1) },
@@ -807,7 +807,7 @@ Check(executive.ActiveCount == 1 && executive.QueuedCount == 0 && executive.Save
     executive.EstimatedAi24HoursUsd == 0.0123m && executive.UnpricedAi24Hours == 1 &&
     executive.RecordedRevenueUsd is null && executive.RecordedExpensesUsd is null,
     "executive view distinguishes real active steps, expired authorization, unknown cash and priced usage");
-Check(pausedObjective.PlanningState == "Delegated" && executiveState.CompanionReceipts[0].Status == "Pending",
+Check(expiredExecutiveObjective.PlanningState == "Delegated" && executiveState.CompanionReceipts[0].Status == "Pending",
     "executive recommendations do not reauthorize or retry work");
 var queuedFirst = new ProjectObjective { Description = "First saved objective" };
 var queuedSecond = new ProjectObjective { Description = "Dependent objective", DependsOn = [queuedFirst.Id] };
