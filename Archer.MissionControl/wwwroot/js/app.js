@@ -171,7 +171,7 @@ function renderMissionProgress(missions) {
     : 'Planning mission · steps not yet known';
 }
 
-function latestDevelopmentPulse(data) {
+function developmentPulseEntries(data) {
   const projects = Array.isArray(data?.projects) ? data.projects : [];
   const batches = Array.isArray(data?.developmentBatches) ? data.developmentBatches : [];
   const entries = projects.flatMap(project =>
@@ -213,7 +213,7 @@ function latestDevelopmentPulse(data) {
         status = 'Project paused'; tone = 'idle';
       }
       return {
-        project: String(project.name || 'Project'),
+        project: String(project.name || 'Project'), projectId: project.id,
         description: String(objective.description || ''),
         status, tone, accepted: Boolean(objective.acceptedAtUtc),
         created: Date.parse(objective.createdAtUtc || '') || 0,
@@ -233,7 +233,50 @@ function latestDevelopmentPulse(data) {
   // Actual in-flight development outranks newer but inactive requests.
   entries.sort((a,b) => Number(b.tone === 'active') - Number(a.tone === 'active') ||
     Number(a.accepted) - Number(b.accepted) || b.created - a.created);
-  return entries[0] || null;
+  return entries;
+}
+function latestDevelopmentPulse(data) {
+  return developmentPulseEntries(data)[0] || null;
+}
+// One useful, read-only next step. Ignore historical duplicate failures only
+// when a newer identical objective for the same project has verified evidence.
+function ownerNextStep(data) {
+  const entries = developmentPulseEntries(data);
+  const recent = entries.filter(e => !(e.tone === 'alert' && entries.some(other =>
+    other.projectId === e.projectId && other.description === e.description &&
+    other.created > e.created && other.auditStatus === 'Evidence checked' &&
+    (other.tone === 'ready' || other.tone === 'done'))));
+  const draft = recent.find(e => e.tone === 'ready');
+  if (draft) return {title: 'Work ready for review', detail: draft.project + ' · ' + draft.status,
+    button: 'Review work', view:'developer', projectId:draft.projectId, target:'developmentWork'};
+  const blocked = recent.find(e => e.tone === 'alert');
+  if (blocked) return {title: 'An assignment needs attention', detail: blocked.project + ' · ' + blocked.status,
+    button:'See issue', view:'developer', projectId:blocked.projectId, target:'developmentWork'};
+  const failed = (data.missions || []).find(m => (m.tasks || []).some(t => t.status === 'Failed'));
+  if (failed) return {title:'Research needs attention',detail:failed.title || 'A research step failed.',
+    button:'See issue',view:'missions',missionId:failed.id,target:'missionDetail'};
+  const active = recent.find(e => e.tone === 'active' || (e.tone === 'queued' && e.status !== 'Awaiting authorization'));
+  if (active) return {title:active.tone === 'active' ? 'Archer is working' : 'Work queued',detail:active.project + ' · ' + active.status,
+    button:'Check progress',view:'developer',projectId:active.projectId,target:'developmentWork'};
+  const mission = activeMissionProgress(data.missions);
+  if (mission) return {title:mission.status === 'Running' || (mission.tasks || []).some(t => t.status === 'Running') ? 'Research in progress' : 'Research queued',detail:mission.title || 'Active mission',
+    button:'Check progress',view:'missions',missionId:mission.id,target:'missionDetail'};
+  const approval = recent.find(e => e.status === 'Awaiting authorization');
+  if (approval) return {title:'Work awaiting approval',detail:approval.project + ' · No execution authorized.',
+    button:'Review assignment',view:'developer',projectId:approval.projectId,target:'developmentWork'};
+  return {title:'No active work shown',detail:'Give Archer a direction in the conversation or create an assignment.',
+    button:'View work',view:'developer',target:'projectObjectiveText'};
+}
+function renderOwnerNext(data) {
+  const next = ownerNextStep(data);
+  $('ownerNextTitle').textContent = next.title;
+  $('ownerNextDetail').textContent = next.detail;
+  const button = $('ownerNextButton');
+  button.textContent = next.button;
+  button.dataset.goView = next.view;
+  button.dataset.scrollTo = next.target;
+  button.dataset.projectId = next.projectId || '';
+  button.dataset.missionId = next.missionId || '';
 }
 function developmentNeedsRefresh(data) {
   const projects = Array.isArray(data?.projects) ? data.projects : [];
@@ -349,6 +392,7 @@ function render() {
   $('archerView').dataset.layout = appState.data.homeLayout === 'split'
     ? 'split' : 'centered';
   renderDevelopmentPulse(appState.data);
+  renderOwnerNext(appState.data);
   renderMissionProgress(missions);
   window.ArcherBusinessWorkspace?.render(appState.data);
   $('statMissions').textContent = missions.length;
@@ -480,6 +524,9 @@ function showView(view) {
     link.classList.toggle('active', active);
     if (active) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
   });
+  // Reveal a secondary destination when reached through a direct shortcut.
+  const activeLink = document.querySelector('.nav-link.active');
+  if (activeLink?.closest('#moreNavigation')) $('moreNavigation').open = true;
   window.scrollTo(0, 0);
   if (view === 'dashboard') refreshOwnerNumbers();
   $('breadcrumb').textContent = ({ archer: 'CONVERSATION', dashboard: 'BUSINESS OVERVIEW', missions: 'RESEARCH MISSIONS', developer: 'DEVELOPMENT', social: 'SOCIAL MEDIA', settings: 'SETTINGS', operations: 'OPERATIONS', inbox: 'INBOX', attention: 'NEEDS ATTENTION', activity: 'ACTIVITY LOG' })[view];
@@ -500,7 +547,23 @@ document.addEventListener('click', async event => {
       if (appState.data.missions.some(m => m.id === sprint.researchMissionId))
         appState.selectedMissionId = sprint.researchMissionId;
     }
+    const targetMission = navLink.dataset.missionId;
+    if (targetMission && appState.data.missions.some(m => m.id === targetMission))
+      appState.selectedMissionId = targetMission;
     showView(view);
+    if (targetMission) render();
+    if (navLink.dataset.projectId && view === 'developer') {
+      const picker = $('managedProjectSelect');
+      if ([...picker.options].some(o => o.value === navLink.dataset.projectId)) {
+        if (picker.value !== navLink.dataset.projectId) {
+          picker.value = navLink.dataset.projectId;
+          picker.dispatchEvent(new Event('change'));
+        }
+      } else {
+        notice('The project list is still loading. Refresh Work and select the project.');
+        return;
+      }
+    }
     if (navLink.hasAttribute('data-open-sprint-development') && sprint) {
       const picker = $('managedProjectSelect');
       if ([...picker.options].some(o => o.value === sprint.projectId)) {
