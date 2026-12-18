@@ -1,0 +1,57 @@
+name: Archer Windows remote desktop shortcut
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tools/ArcherRemoteLauncher.ps1'
+      - 'tools/Install-ArcherRemoteShortcut.ps1'
+      - 'tests/Test-RemoteDesktopShortcut.ps1'
+      - 'docs/REMOTE_DESKTOP_ACCESS.md'
+      - '.github/workflows/archer-desktop-shortcut.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/ArcherRemoteLauncher.ps1'
+      - 'tools/Install-ArcherRemoteShortcut.ps1'
+      - 'tests/Test-RemoteDesktopShortcut.ps1'
+      - 'docs/REMOTE_DESKTOP_ACCESS.md'
+      - '.github/workflows/archer-desktop-shortcut.yml'
+permissions:
+  contents: read
+jobs:
+  shortcut:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Exercise PowerShell 5.1 and shortcut creation without contacting any server
+        shell: powershell
+        run: ./tests/Test-RemoteDesktopShortcut.ps1
+
+      - name: Assemble tested client-only shortcut
+        shell: powershell
+        env:
+          EXPECTED_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          $actual = (git rev-parse HEAD).Trim()
+          if ($actual -cne $env:EXPECTED_COMMIT) { throw 'Unexpected source identity' }
+          $out = Join-Path $env:RUNNER_TEMP 'ArcherRemoteDesktop'
+          New-Item -ItemType Directory (Join-Path $out 'tools') -Force | Out-Null
+          Copy-Item -LiteralPath 'tools/ArcherRemoteLauncher.ps1','tools/Install-ArcherRemoteShortcut.ps1' -Destination (Join-Path $out 'tools')
+          Copy-Item -LiteralPath 'docs/REMOTE_DESKTOP_ACCESS.md' -Destination $out
+          Set-Content -LiteralPath (Join-Path $out 'SOURCE_COMMIT') -Value $actual -Encoding ASCII
+          $checksums = foreach ($relative in @('SOURCE_COMMIT','REMOTE_DESKTOP_ACCESS.md','tools/ArcherRemoteLauncher.ps1','tools/Install-ArcherRemoteShortcut.ps1')) {
+            $h = (Get-FileHash -LiteralPath (Join-Path $out $relative) -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $relative"
+          }
+          $checksums | Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS') -Encoding ASCII
+      - name: Upload reviewed-source candidate, never execute on owner machine
+        uses: actions/upload-artifact@v4
+        with:
+          name: Archer-RemoteDesktop-Shortcut
+          path: ${{ runner.temp }}/ArcherRemoteDesktop/
+          if-no-files-found: error
+          retention-days: 14
