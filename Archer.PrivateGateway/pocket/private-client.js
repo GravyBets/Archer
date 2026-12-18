@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const encoder = new TextEncoder();
-  const routes = new Map([['/v1/overview','GET'],['/v1/message','POST'],['/v1/receipt','POST']]);
+  const routes = new Map([['/v1/overview','GET'],['/v1/message','POST'],['/v1/receipt','POST'],['/v1/review','POST']]);
   const hex = bytes => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2,'0')).join('').toUpperCase();
   const b64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)));
   async function rawPublic(record) {
@@ -15,7 +15,12 @@
     return hex(await crypto.subtle.digest('SHA-256', await rawPublic(record)));
   }
   async function json(response, max = 512 * 1024) {
-    if (!response.ok || response.redirected) throw new Error('Connection rejected.');
+    if (!response.ok || response.redirected) {
+      // Retain only the HTTP status, never the response body or credentials.
+      const error = new Error('Connection rejected.');
+      error.httpStatus = Number.isInteger(response.status) ? response.status : undefined;
+      throw error;
+    }
     if (!response.headers.get('content-type')?.toLowerCase().startsWith('application/json'))
       throw new Error('Unexpected response.');
     const reader = response.body?.getReader();
@@ -52,24 +57,39 @@
       const method = routes.get(path);
       if (!method || (method === 'GET' && data !== undefined) || (method === 'POST' && data === undefined))
         throw new Error('Unsupported operation.');
-      const body = method === 'POST' ? JSON.stringify(data) : undefined;
-      const hash = hex(await crypto.subtle.digest('SHA-256', encoder.encode(body ?? '')));
-      const token = await getToken();
-      if (typeof token !== 'string' || !token) throw new Error('Owner sign-in required.');
-      const record = await getRecord(), publicKey = await rawPublic(record);
-      const challenge = await request('/v1/challenge','POST',token,JSON.stringify({method,path,bodyHash:hash}));
-      if (challenge.method !== method || challenge.path !== path || challenge.bodyHash !== hash ||
-          !/^[A-F0-9]{48}$/.test(challenge.ticket) || !/^[A-F0-9]{64}$/.test(challenge.nonce))
-        throw new Error('Invalid challenge.');
-      const payload = encoder.encode(['ARCHER_PRIVATE_V1',challenge.ticket,challenge.nonce,method,path,hash].join('\n'));
-      const signature = await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'}, record.privateKey, payload);
-      if (signature.byteLength !== 64) throw new Error('Invalid device proof.');
-      return request(path,method,token,body,{'X-Archer-Ticket':challenge.ticket,'X-Archer-Key':b64(publicKey),'X-Archer-Proof':b64(signature)});
+      let body, token, challenge, headers;
+      try {
+        body = method === 'POST' ? JSON.stringify(data) : undefined;
+        const hash = hex(await crypto.subtle.digest('SHA-256', encoder.encode(body ?? '')));
+        token = await getToken();
+        if (typeof token !== 'string' || !token) throw new Error('Owner sign-in required.');
+        const record = await getRecord(), publicKey = await rawPublic(record);
+        challenge = await request('/v1/challenge','POST',token,JSON.stringify({method,path,bodyHash:hash}));
+        if (challenge.method !== method || challenge.path !== path || challenge.bodyHash !== hash ||
+            !/^[A-F0-9]{48}$/.test(challenge.ticket) || !/^[A-F0-9]{64}$/.test(challenge.nonce))
+          throw new Error('Invalid challenge.');
+        const payload = encoder.encode(['ARCHER_PRIVATE_V1',challenge.ticket,challenge.nonce,method,path,hash].join('\n'));
+        const signature = await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'}, record.privateKey, payload);
+        if (signature.byteLength !== 64) throw new Error('Invalid device proof.');
+        headers={'X-Archer-Ticket':challenge.ticket,'X-Archer-Key':b64(publicKey),'X-Archer-Proof':b64(signature)};
+      } catch (cause) {
+        // The signed operation was NEVER attempted. Do not treat a failure
+        // obtaining a token/challenge or signing as an uncertain paid call.
+        const error = new Error('Request not submitted.');
+        error.notSubmitted = true;
+        error.httpStatus = cause?.httpStatus;
+        throw error;
+      }
+      // After this boundary even a transport error may mean the server
+      // received the request. Never resend automatically.
+      const response = await request(path,method,token,body,headers);
+      return path === '/v1/overview' ? {...response, canWrite:challenge.canWrite === true, canReview:challenge.canReview === true && response.reviewEnabled === true} : response;
     }
     return Object.freeze({
       overview:()=>signed('/v1/overview'),
       send:(message,requestId)=>signed('/v1/message',{requestId,message,voiceMode:false}),
-      receipt:requestId=>signed('/v1/receipt',{requestId})
+      receipt:requestId=>signed('/v1/receipt',{requestId}),
+      acceptReview:c=>signed('/v1/review',{projectId:c.projectId,objectiveId:c.objectiveId,batchId:c.batchId,expectedHeadSha:c.headSha,confirm:true})
     });
   }
 
@@ -101,3 +121,4 @@
   }
   globalThis.ArcherPrivatePocket = Object.freeze({create,fingerprint,json,pending});
 })();
+

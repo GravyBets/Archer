@@ -151,6 +151,27 @@ validPlan.Tasks[0].Paths = ["GeoShift.Core/Services/KmlConverter.cs"];
 try { ProjectPolicy.ValidatePlan(validPlan, ["src/components/Map.tsx"]); throw new Exception("Cross-project plan accepted"); }
 catch (InvalidOperationException) { Console.WriteLine("PASS: cross-project plan refused"); }
 
+// Safe, actionable planning outcomes never turn a non-action into a coding batch.
+string PlanningReason(ProjectPlanDraft? proposed, bool reassessment = false)
+{
+    try
+    {
+        ProjectPolicy.ValidatePlanningOutcome(proposed, ["src/components/Map.tsx"], other,
+            "Improve display", null, reassessment);
+        return "accepted";
+    }
+    catch (DevelopmentPlanningException ex) { return ex.Reason; }
+}
+Check(PlanningReason(validPlan) == "plan-bounds", "out-of-scope path gets a safe specific planning diagnostic");
+Check(PlanningReason(null) == "invalid-plan", "missing structured plan gets a safe diagnostic");
+var noChangePlan = new ProjectPlanDraft { Disposition = "review", Summary = "No further work", Tasks = [] };
+Check(PlanningReason(noChangePlan) == "no-change", "first-cycle no-change plan cannot create a draft");
+Check(PlanningReason(noChangePlan, true) == "accepted", "verified reassessment may recommend review without creating tasks");
+noChangePlan.Disposition = "blocked";
+Check(PlanningReason(noChangePlan) == "out-of-scope", "first-cycle blocked plan explains scope failure");
+noChangePlan.Tasks.Add(new ProjectPlanTaskDraft());
+Check(PlanningReason(noChangePlan, true) == "invalid-plan", "non-action disposition with tasks is rejected");
+
 var state = new ArcherState { Projects = [geo, other] };
 var queuedGeo = new DevelopmentBatch { ProjectId = geo.Id, Armed = true, ExpiresAtUtc = now.AddHours(1), Tasks = [new DevelopmentTask()] };
 var queuedOther = new DevelopmentBatch { ProjectId = other.Id, Armed = true, ExpiresAtUtc = now.AddHours(1), Tasks = [new DevelopmentTask()] };
@@ -176,6 +197,38 @@ dependent.ResumeDelegationAfterRestart = true;
 Check(ProjectPolicy.CanPlanDelegated(other, dependent, now), "accepted prerequisites unlock delegated planning");
 Check(ProjectPolicy.ClaimDelegated(other, dependent, now), "delegated planning reserves exactly one attempt");
 Check(!ProjectPolicy.ClaimDelegated(other, dependent, now), "repeated planning claim refused");
+// Simulate separate persisted snapshots: cancellation, expiry, changed scope, or
+// an existing batch must not send a paid stale initial plan or save its tasks.
+var originalProject = System.Text.Json.JsonSerializer.Deserialize<ManagedProject>(
+    System.Text.Json.JsonSerializer.Serialize(other))!;
+var originalObjective = originalProject.Objectives.Single(o => o.Id == dependent.Id);
+var planningState = new ArcherState { Projects = [other] };
+Check(ProjectPolicy.MayContinueInitialPlanning(planningState, other, dependent, originalProject, originalObjective, now),
+    "claimed planning may continue while authorization remains current");
+Check(!ProjectPolicy.MayContinueInitialPlanning(planningState, other, dependent, originalProject, originalObjective, now.AddHours(2)),
+    "expired planning claim stops before paid dispatch");
+other.Paused = true;
+Check(!ProjectPolicy.MayContinueInitialPlanning(planningState, other, dependent, originalProject, originalObjective, now),
+    "project pause stops before paid dispatch");
+other.Paused = false;
+dependent.PlanningState = "Not delegated";
+Check(!ProjectPolicy.SameInitialPlanningClaim(dependent, originalObjective), "canceled claim cannot be overwritten by stale outcome");
+dependent.PlanningState = "Planning";
+dependent.DelegatedUntilUtc = now.AddHours(2);
+Check(!ProjectPolicy.SameInitialPlanningClaim(dependent, originalObjective), "new authorization deadline cannot be overwritten by old outcome");
+dependent.DelegatedUntilUtc = originalObjective.DelegatedUntilUtc;
+other.SourceRoots.Add("new-scope");
+Check(!ProjectPolicy.MayContinueInitialPlanning(planningState, other, dependent, originalProject, originalObjective, now),
+    "changed scope stops stale planning");
+other.SourceRoots.RemoveAt(other.SourceRoots.Count - 1);
+planningState.DevelopmentBatches.Add(new DevelopmentBatch {
+    ProjectId = other.Id, ObjectiveId = dependent.Id, Armed = false
+});
+Check(!ProjectPolicy.InitialPlanningCapacityAvailable(planningState, other, dependent, now),
+    "candidate with existing batch is skipped before planning, not selected repeatedly");
+var nextObjective = new ProjectObjective { Description = "Next authorized task" };
+Check(ProjectPolicy.InitialPlanningCapacityAvailable(planningState, other, nextObjective, now),
+    "another objective remains eligible after a duplicate is skipped");
 ProjectPolicy.RecoverDelegation(dependent, now);
 Check(dependent.PlanningState == "Blocked" && dependent.DelegatedUntilUtc is null, "interrupted paid plan cannot automatically retry");
 var delegated = new ProjectObjective { PlanningState = "Delegated", DelegatedUntilUtc = now.AddHours(1), ResumeDelegationAfterRestart = true };
@@ -472,9 +525,11 @@ Check(!ProjectPolicy.NewSourceAllowed(selfProfile, SelfDevelopmentPolicy.Root + 
 var selfState = new ArcherState();
 Check(SelfDevelopmentReview.Audit(selfState).Any(f => f.Status == "Setup required"), "unregistered self-project is reported");
 selfState.Projects.Add(selfProfile);
+var selfObjective = new ProjectObjective { Description = "Pilot", PlanningState = "Batch created" };
+selfProfile.Objectives.Add(selfObjective);
 var selfBatch = new DevelopmentBatch
 {
-    ProjectId = selfProfile.Id,
+    ProjectId = selfProfile.Id, ObjectiveId = selfObjective.Id, DeliverableStatus = "Evidence checked",
     Cumulative = true,
     WorkspaceBaseBranch = "main",
     WorkspaceBranch = "archer/draft-test",
@@ -483,7 +538,7 @@ var selfBatch = new DevelopmentBatch
     WorkspacePullRequestNumber = 123,
     Tasks = [new DevelopmentTask { Status = "Verified", Proposal = new CodeProposal
     {
-        Repository = selfProfile.Repository, PublishedHeadSha = new string('b',40),
+        Repository = selfProfile.Repository, WorkspaceDraft = true, PublishedHeadSha = new string('b',40),
         BranchName = "archer/draft-test", BaseBranch = "main", PullRequestNumber = 123,
         Files = [new CodeProposalFile { Path = SelfDevelopmentPolicy.PilotPaths[0] }]
     } }]
@@ -491,6 +546,23 @@ var selfBatch = new DevelopmentBatch
 selfState.DevelopmentBatches.Add(selfBatch);
 var candidate = SelfDevelopmentReview.TryCandidate(selfProfile, selfBatch);
 Check(candidate is not null && candidate.BaselineSha == new string('a',40) && candidate.HeadSha == new string('b',40), "candidate retains immutable source baseline and draft head");
+using (var diff = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(new
+{
+    status = "ahead", base_commit = new { sha = candidate!.BaselineSha },
+    merge_base_commit = new { sha = candidate.BaselineSha },
+    files = new[] { new { filename = candidate.Files[0], status = "modified" } }
+})))
+    Check(SelfDevelopmentReview.MatchesExactDiff(candidate!, diff.RootElement), "exact immutable modified pilot file passes");
+using (var diff = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(new
+{
+    status = "ahead", base_commit = new { sha = candidate!.BaselineSha },
+    merge_base_commit = new { sha = candidate.BaselineSha },
+    files = new[] { new { filename = "Archer.MissionControl/Program.cs", status = "modified" } }
+})))
+    Check(!SelfDevelopmentReview.MatchesExactDiff(candidate!, diff.RootElement), "actual protected diff fails despite recorded safe file");
+selfBatch.DeliverableStatus = "Not assessed";
+Check(SelfDevelopmentReview.TryCandidate(selfProfile, selfBatch) is null, "CI alone is not candidate evidence");
+selfBatch.DeliverableStatus = "Evidence checked";
 selfBatch.Armed = true;
 Check(SelfDevelopmentReview.TryCandidate(selfProfile, selfBatch) is null, "running self-work cannot be handed off");
 selfBatch.Armed = false;
@@ -684,6 +756,75 @@ var selfPhoneProject = ProjectPolicy.Register(SelfDevelopmentPolicy.Profile());
 Check(CompanionBridge.VerifiedReviewUrl(selfPhoneProject, phoneObjective, [phoneBatch]) is null,
     "protected self-development does not bypass additional candidate-review gate on phone");
 
+
+
+// A review notice is durable, not repeated when the Inbox prunes it.
+CompanionBridge.SyncWorkNotices(phoneOverviewState, now);
+Check(phoneOverviewState.Notifications.Count == 1 && CompanionBridge.WorkSummary(phoneOverviewState).Contains("1 ready for review"), "ready work becomes one actionable inbox notice");
+CompanionBridge.SyncWorkNotices(phoneOverviewState, now);
+Check(phoneOverviewState.Notifications.Count == 1, "repeated worker sync cannot duplicate notice");
+phoneOverviewState.Notifications.Clear();
+CompanionBridge.SyncWorkNotices(phoneOverviewState, now);
+Check(phoneOverviewState.Notifications.Count == 0, "pruning does not regenerate historical ready notice");
+phoneBatch.Cumulative = true;
+phoneBatch.WorkspacePullRequestNumber = 42;
+phoneBatch.WorkspaceHeadSha = new string('b',40);
+phoneBatch.WorkspaceBranch = "archer/draft-phone";
+phoneBatch.WorkspaceBaseBranch = "master";
+phoneBatch.Tasks[1].Proposal = new CodeProposal { Repository = phoneProject.Repository, WorkspaceDraft = true,
+    PublishedHeadSha = phoneBatch.WorkspaceHeadSha, BranchName = phoneBatch.WorkspaceBranch,
+    BaseBranch = "master", PullRequestNumber = 42 };
+var phoneCandidate = CompanionBridge.Reviewable(phoneOverviewState, phoneProject, phoneObjective);
+Check(phoneCandidate is not null, "only exact verified ready GeoShift draft is eligible for local acceptance");
+var phoneAccept = new CompanionBridge.ReviewRequest(phoneProject.Id, phoneObjective.Id, phoneBatch.Id, phoneBatch.WorkspaceHeadSha, true);
+Check(!CompanionBridge.Matches(phoneCandidate, phoneAccept with { ExpectedHeadSha = new string('a',40) }) &&
+    !CompanionBridge.Matches(phoneCandidate, phoneAccept with { Confirm = false }), "changed head or missing owner confirmation fails");
+CompanionBridge.SyncWorkNotices(phoneOverviewState, now);
+Check(CompanionBridge.AcceptReview(phoneOverviewState, phoneProject, phoneAccept, now), "acceptance records completed objective after exact verification");
+Check(!CompanionBridge.AcceptReview(phoneOverviewState, phoneProject, phoneAccept, now) &&
+    phoneOverviewState.Notifications.All(n => n.ResolvedAtUtc is not null), "local acceptance is not repeatable and resolves review alert");
+phoneOverviewState.BusinessWorkspace.DailyReports.Add(new DailyBusinessReport("2026-12-18", now, new string('x', 7000)));
+var dailyView = System.Text.Json.JsonSerializer.SerializeToElement(CompanionBridge.Overview(phoneOverviewState),
+    new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+Check(dailyView.GetProperty("latestDailyReport").GetProperty("text").GetString()!.Length == 6000, "phone briefing bounded");
+Check(!CompanionBridge.ReviewsEnabled && dailyView.GetProperty("assignments")[0].GetProperty("reviewCandidate").ValueKind == System.Text.Json.JsonValueKind.Null, "review opt-in off by default");
+
+// Executive summary is factual, bounded and side-effect-free; saved plans are not active.
+var executiveState = new ArcherState();
+var executiveProject = ProjectPolicy.Register(GeoShiftConversationSetup.Profile());
+executiveState.Projects.Add(executiveProject);
+var expiredExecutiveObjective = new ProjectObjective { Description = "Expired authorization", PlanningState = "Delegated", DelegatedUntilUtc = now.AddMinutes(-1) };
+executiveProject.Objectives.Add(expiredExecutiveObjective);
+executiveProject.Objectives.Add(new ProjectObjective { Description = "Saved objective" });
+executiveState.Missions.Add(new Mission { Title = "Fixture mission", Tasks = [
+    new MissionTask { Status = "Completed", CompletedAtUtc = now.AddHours(-1) },
+    new MissionTask { Status = "Completed", CompletedAtUtc = now.AddDays(-2) },
+    new MissionTask { Status = "Running" } ] });
+executiveState.CompanionReceipts.Add(new CompanionReceipt { Status = "Pending", CreatedAtUtc = now.AddMinutes(-6) });
+var executive = OwnerToday.Build(executiveState, now, 0.0123m, 1);
+Check(executive.ActiveCount == 1 && executive.QueuedCount == 0 && executive.SavedCount == 2 &&
+    executive.ResearchCompleted24Hours == 1 && executive.UnresolvedMessages == 1 &&
+    executive.EstimatedAi24HoursUsd == 0.0123m && executive.UnpricedAi24Hours == 1 &&
+    executive.RecordedRevenueUsd is null && executive.RecordedExpensesUsd is null,
+    "executive view distinguishes real active steps, expired authorization, unknown cash and priced usage");
+Check(expiredExecutiveObjective.PlanningState == "Delegated" && executiveState.CompanionReceipts[0].Status == "Pending",
+    "executive recommendations do not reauthorize or retry work");
+var queuedFirst = new ProjectObjective { Description = "First saved objective" };
+var queuedSecond = new ProjectObjective { Description = "Dependent objective", DependsOn = [queuedFirst.Id] };
+executiveProject.Objectives.AddRange([queuedFirst,queuedSecond]);
+Check(!ProjectPolicy.QueueSavedObjectives(executiveState,executiveProject,[queuedFirst.Id,Guid.NewGuid()],false,now) &&
+    queuedFirst.PlanningState == "Not delegated", "queue request is atomic when one objective is invalid");
+Check(ProjectPolicy.QueueSavedObjectives(executiveState,executiveProject,[queuedFirst.Id,queuedSecond.Id],false,now) &&
+    queuedFirst.MaxCodingAttempts == 2 && queuedSecond.MaxPlanningCycles == 1 &&
+    queuedFirst.DelegatedUntilUtc == now.AddHours(24) &&
+    ProjectPolicy.CanPlanDelegated(executiveProject,queuedFirst,now) &&
+    !ProjectPolicy.CanPlanDelegated(executiveProject,queuedSecond,now),
+    "bounded owner queue waits for accepted dependencies");
+Check(!ProjectPolicy.QueueSavedObjectives(executiveState,executiveProject,[queuedFirst.Id],false,now.AddMinutes(1)) &&
+    queuedFirst.DelegatedUntilUtc == now.AddHours(24), "queue cannot renew or replay existing authority");
+queuedFirst.AcceptedAtUtc = now;
+Check(ProjectPolicy.CanPlanDelegated(executiveProject,queuedSecond,now) &&
+    !ProjectPolicy.CanPlanDelegated(executiveProject,queuedSecond,now.AddHours(25)), "dependency acceptance releases only still-authorized work");
 
 
 // A real owner spoke "Geo Shift" to the landing-page microphone. GeoShift
@@ -1337,3 +1478,4 @@ sealed class FakeSandboxArchive(string repository) : HttpMessageHandler
         return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
     }
 }
+

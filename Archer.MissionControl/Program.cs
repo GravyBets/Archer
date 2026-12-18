@@ -1036,10 +1036,52 @@ app.MapPost("/api/chat", async Task<IResult> (HttpContext context, ChatRequest r
 // narrow, separately keyed contract, never /api/state or admin operations.
 app.MapGet("/api/companion/health", (HttpContext context) =>
     CompanionBridge.Authorized(context) ? Results.Ok(new { status = "ok" }) : Results.NotFound());
-app.MapGet("/api/companion/overview", async Task<IResult> (HttpContext context, JsonFileStore store, CancellationToken ct) =>
+app.MapGet("/api/companion/overview", async Task<IResult> (HttpContext context, JsonFileStore store, ApiUsageLedger ledger, CancellationToken ct) =>
 {
     if (!CompanionBridge.Authorized(context)) return Results.StatusCode(403);
-    return Results.Ok(await store.ReadAsync(CompanionBridge.Overview, ct));
+    var now = DateTimeOffset.UtcNow;
+    var costs = await TodayCosts(ledger, now, ct);
+    return Results.Ok(await store.ReadAsync(s => CompanionBridge.Overview(s,
+        OwnerToday.Build(s, now, costs?.EstimatedCostLast24HoursUsd, costs?.UnpricedRequestsLast24Hours)), ct));
+});
+// Desktop-only read snapshot. The private gateway forwards its authenticated
+// overview, never this separate desktop path.
+app.MapGet("/api/today", async Task<IResult> (HttpContext context, JsonFileStore store, ApiUsageLedger ledger, CancellationToken ct) =>
+{
+    if (context.Connection.RemoteIpAddress is not { } peer || !System.Net.IPAddress.IsLoopback(peer) ||
+        context.Request.Headers.ContainsKey("Forwarded") || context.Request.Headers.ContainsKey("X-Forwarded-For"))
+        return Results.StatusCode(403);
+    var now = DateTimeOffset.UtcNow;
+    var costs = await TodayCosts(ledger, now, ct);
+    return Results.Ok(await store.ReadAsync(s => OwnerToday.Build(s, now,
+        costs?.EstimatedCostLast24HoursUsd, costs?.UnpricedRequestsLast24Hours), ct));
+});
+app.MapPost("/api/companion/review", async Task<IResult> (HttpContext context, CompanionBridge.ReviewRequest request,
+    JsonFileStore store, ProjectCiVerifier ci, CancellationToken ct) =>
+{
+    if (!CompanionBridge.Authorized(context) || !CompanionBridge.ReviewsEnabled || !context.Request.HasJsonContentType() || !request.Confirm)
+        return Results.StatusCode(403);
+    var snapshot = await store.ReadAsync(s =>
+    {
+        var p = s.Projects.SingleOrDefault(p => p.Id == request.ProjectId);
+        var o = p?.Objectives.SingleOrDefault(o => o.Id == request.ObjectiveId);
+        var b = s.DevelopmentBatches.SingleOrDefault(b => b.Id == request.BatchId);
+        return (Project: p, Batch: b, Candidate: p is null || o is null ? null : CompanionBridge.Reviewable(s, p, o));
+    }, ct);
+    if (snapshot.Project is not { } project || snapshot.Batch is not { } batch ||
+        !CompanionBridge.Matches(snapshot.Candidate, request) || !ProjectGitHubCredentials.IsConfigured(project.Repository))
+        return Results.Conflict();
+    try
+    {
+        if (!await ci.ReadyAsync(project, ct) ||
+            (await ci.InspectAsync(project, batch.Tasks.Last().Proposal!, ct, requireDraft: true)).Status != "Verified")
+            return Results.Conflict();
+        var accepted = await store.UpdateAsync(s => CompanionBridge.ReviewsEnabled &&
+            CompanionBridge.AcceptReview(s, project, request, DateTimeOffset.UtcNow), ct);
+        return accepted ? Results.Ok(new { status = "Accepted" }) : Results.Conflict();
+    }
+    catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+    catch (Exception) { return Results.Conflict(); }
 });
 app.MapPost("/api/companion/receipt", async Task<IResult> (HttpContext context, CompanionBridge.ReceiptRequest request,
     JsonFileStore store, CancellationToken ct) =>
@@ -1300,7 +1342,8 @@ app.MapGet("/api/self-development/candidates/{id:guid}", async Task<IResult> (Gu
         return Results.Conflict(new { error = "Scoped credentials are not configured." });
     try
     {
-        if (!await ci.ReadyAsync(project, ct) || (await ci.InspectAsync(project, batch.Tasks.Last().Proposal!, ct, requireDraft: true)).Status != "Verified")
+        if (!await ci.ReadyAsync(project, ct) || (await ci.InspectAsync(project, batch.Tasks.Last().Proposal!, ct, requireDraft: true)).Status != "Verified" ||
+            !await ci.VerifySelfDiffAsync(project, candidate, ct))
             return Results.Conflict(new { error = "The exact draft is no longer independently verified." });
         var unchanged = await store.ReadAsync(s =>
         {
@@ -1370,6 +1413,20 @@ app.MapPost("/api/projects/{id:guid}/objectives/{objectiveId:guid}/accept", asyn
         return true;
     }, ct);
     return saved ? Results.Ok(new { message = "Objective accepted; dependent objectives may now be planned." }) : Results.Conflict();
+});
+app.MapPost("/api/projects/{id:guid}/queue-saved", async Task<IResult> (
+    HttpContext context, Guid id, QueueObjectivesRequest request, JsonFileStore store, ProjectDevelopmentWorker worker, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context) || !request.Confirm) return Results.StatusCode(403);
+    if (request.ObjectiveIds is not { Length: >= 1 and <= 3 }) return Results.BadRequest();
+    var saved = await store.UpdateAsync(s =>
+    {
+        var p = s.Projects.SingleOrDefault(p => p.Id == id);
+        return p is not null && worker.CanArm(p) &&
+            ProjectPolicy.QueueSavedObjectives(s, p, request.ObjectiveIds, request.ResumeAfterRestart, DateTimeOffset.UtcNow);
+    }, ct);
+    return saved ? Results.Ok(new { message = "Saved objectives queued for 24 hours. Each has one planning call and at most two coding attempts; all existing limits apply." }) :
+        Results.Conflict(new { error = "Queue not changed. Review selected saved assignments, setup and existing authorizations." });
 });
 app.MapPost("/api/projects/{id:guid}/objectives/{objectiveId:guid}/delegate", async Task<IResult> (
     HttpContext context, Guid id, Guid objectiveId, DelegateObjectiveRequest request,
@@ -1666,6 +1723,13 @@ static IResult MissingApiKey() => Results.BadRequest(new
     error = "No API key configured. Set OPENAI_API_KEY in your Windows user environment and restart Archer."
 });
 
+static async Task<ApiUsageLedger.BriefingUsage?> TodayCosts(ApiUsageLedger ledger, DateTimeOffset now, CancellationToken ct)
+{
+    try { return await ledger.BriefingTotalsAsync(now, ct); }
+    catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+    catch (Exception) { return null; } // Unknown is not a fabricated zero; preserve companion access.
+}
+
 static void Log(ArcherState state, Guid? missionId, string message, string level = "Info")
 {
     state.Activity.Insert(0, new ActivityEntry { MissionId = missionId, Message = message, Level = level });
@@ -1688,3 +1752,4 @@ static bool LocalDevelopmentRequest(HttpContext context)
 
 record DesktopVoicePauseRequest(double PauseSeconds);
 record OwnerReviewRevisionRequest(bool Confirm, long CommentId, string ExpectedHeadSha, bool AllowAdditiveRegressionTest);
+

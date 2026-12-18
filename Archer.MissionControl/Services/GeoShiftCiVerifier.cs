@@ -89,6 +89,14 @@ public sealed class ProjectCiVerifier(HttpClient client)
             (feedback.Count == 0 ? "" : ". Compiler diagnostics: " + string.Join("; ", feedback)) + ". " + url);
     }
 
+    public async Task<bool> VerifySelfDiffAsync(ManagedProject project, SelfDevelopmentReview.Candidate candidate, CancellationToken ct)
+    {
+        if (!SelfDevelopmentPolicy.IsSelf(project.Repository) || !SelfDevelopmentPolicy.IsSelf(candidate.Repository) ||
+            !SandboxPolicy.IsHead(candidate.BaselineSha) || !SandboxPolicy.IsHead(candidate.HeadSha)) return false;
+        using var diff = await ReadAsync(project, "/compare/" + candidate.BaselineSha + "..." + candidate.HeadSha, ct);
+        return SelfDevelopmentReview.MatchesExactDiff(candidate, diff.RootElement);
+    }
+
     private async Task<JsonDocument> ReadAsync(ManagedProject project, string path, CancellationToken ct)
     {
         if (!ProjectPolicy.ValidRepository(project.Repository)) throw new InvalidOperationException("Invalid repository profile.");
@@ -104,3 +112,4 @@ public sealed class ProjectCiVerifier(HttpClient client)
         return JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
     }
 }
+

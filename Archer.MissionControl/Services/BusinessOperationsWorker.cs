@@ -89,7 +89,7 @@ public static class BusinessOperationsPolicy
             {
                 Category = "Business", Priority = "Information", SourceKey = key,
                 Title = "Daily business briefing ready",
-                Summary = "Your no-cost briefing is saved in the Business Dashboard. Review spending, operations and media drafts.",
+                Summary = CompanionBridge.WorkSummary(state) + " Your saved briefing includes costs and operations. Open Inbox or Business to read it.",
                 OccurredAtUtc = now
             });
         state.Notifications = state.Notifications.OrderByDescending(n => n.OccurredAtUtc).Take(200).ToList();
@@ -124,3 +124,4 @@ public sealed class BusinessOperationsWorker(JsonFileStore store, ApiUsageLedger
         }
     }
 }
+

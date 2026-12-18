@@ -64,8 +64,128 @@ public static class CompanionBridge
         return "https://github.com/" + p.Repository + "/pull/" + proposal.PullRequestNumber;
     }
 
-    public static object Overview(ArcherState s) => new
+    // Separate opt-in; an existing chat credential never gains review permissions.
+    public static bool ReviewsEnabled => Environment.GetEnvironmentVariable("ARCHER_COMPANION_REVIEW_ENABLED") == "true";
+    public sealed record ReviewRequest(Guid ProjectId, Guid ObjectiveId, Guid BatchId, string? ExpectedHeadSha, bool Confirm);
+    public sealed record ReviewCandidate(Guid ProjectId, Guid ObjectiveId, Guid BatchId, string HeadSha, int PullRequestNumber);
+
+    public static ReviewCandidate? Reviewable(ArcherState state, ManagedProject project, ProjectObjective objective)
     {
+        var profile = GeoShiftConversationSetup.Profile();
+        if (!GeoShiftConversationSetup.IsGeoShift(project) || project.Paused ||
+            project.WorkflowFile != profile.WorkflowFile || project.VerificationJob != profile.VerificationJob ||
+            !project.RequiredSteps.SequenceEqual(profile.RequiredSteps!) ||
+            !ProjectPolicy.ObjectiveReady(project, objective) ||
+            objective.PlanningState is "Planning" or "Delegated" or "Reassessment queued")
+            return null;
+        var related = state.DevelopmentBatches.Where(b => b.ProjectId == project.Id && b.ObjectiveId == objective.Id).ToArray();
+        var batch = related.LastOrDefault();
+        if (batch is null || !batch.Cumulative || related.Any(b => b.Armed ||
+            b.Tasks.Any(t => t.Status is "Editing" or "Publishing" or "Testing")) ||
+            ConversationAssignments.PlainStatus(objective, related) != "ready for review" ||
+            VerifiedReviewUrl(project, objective, related) is null ||
+            !SandboxPolicy.IsHead(batch.WorkspaceHeadSha) || batch.WorkspacePullRequestNumber is not > 0 ||
+            batch.WorkspaceBaseBranch != "master" || batch.WorkspaceBranch?.StartsWith("archer/draft-", StringComparison.Ordinal) != true)
+            return null;
+        var last = batch.Tasks.Last().Proposal;
+        if (last is null || !last.WorkspaceDraft || last.Repository != project.Repository ||
+            last.BaseBranch != batch.WorkspaceBaseBranch || last.BranchName != batch.WorkspaceBranch ||
+            last.PullRequestNumber != batch.WorkspacePullRequestNumber || last.PublishedHeadSha != batch.WorkspaceHeadSha)
+            return null;
+        if (project.RequireSandbox && (batch.Tasks.Last().Sandbox is not { Status: "Passed" } evidence ||
+            evidence.HeadSha != batch.WorkspaceHeadSha || evidence.ImageId != SandboxPolicy.ImageFor(project))) return null;
+        return new(project.Id, objective.Id, batch.Id, batch.WorkspaceHeadSha!, batch.WorkspacePullRequestNumber.Value);
+    }
+
+    public static bool Matches(ReviewCandidate? candidate, ReviewRequest request) =>
+        candidate is not null && request.Confirm && candidate.ProjectId == request.ProjectId &&
+        candidate.ObjectiveId == request.ObjectiveId && candidate.BatchId == request.BatchId &&
+        candidate.HeadSha == request.ExpectedHeadSha;
+
+    public static bool AcceptReview(ArcherState state, ManagedProject original, ReviewRequest request, DateTimeOffset now)
+    {
+        var project = state.Projects.SingleOrDefault(p => p.Id == request.ProjectId);
+        var objective = project?.Objectives.SingleOrDefault(o => o.Id == request.ObjectiveId);
+        if (project is null || objective is null || !ProjectPolicy.SamePlanningScope(project, original) ||
+            !Matches(Reviewable(state, project, objective), request)) return false;
+        objective.DelegatedUntilUtc = null;
+        objective.AcceptedAtUtc = now;
+        if (objective.Continuous) objective.PlanningState = "Owner accepted";
+        ProjectPolicy.AddMemory(project, "Owner acceptance", objective.Description + " — accepted by owner from Pocket; no merge or deployment.", true);
+        SyncWorkNotices(state, now);
+        return true;
+    }
+
+    public sealed record WorkNotice(ManagedProject Project, ProjectObjective Objective, string Key, string Status);
+
+    public static IReadOnlyList<WorkNotice> CurrentWorkNotices(ArcherState state)
+    {
+        var notices = new List<WorkNotice>();
+        foreach (var project in state.Projects)
+        foreach (var objective in project.Objectives.Where(o => o.AcceptedAtUtc is null))
+        {
+            var related = state.DevelopmentBatches.Where(b => b.ProjectId == project.Id && b.ObjectiveId == objective.Id).ToArray();
+            var latest = related.LastOrDefault();
+            var status = ConversationAssignments.PlainStatus(objective, related);
+            if (status is not ("ready for review" or "needs attention") || latest?.Armed == true) continue;
+            var identity = latest is null ? "planning" : latest.Id.ToString("N") +
+                ":" + (SandboxPolicy.IsHead(latest.WorkspaceHeadSha) ? latest.WorkspaceHeadSha : "unpublished");
+            notices.Add(new(project, objective, "work:" + objective.Id.ToString("N") + ":" +
+                (status == "ready for review" ? "review" : "blocked") + ":" + identity, status));
+        }
+        return notices;
+    }
+
+    public static bool WorkNoticesNeedSync(ArcherState state)
+    {
+        var notices = CurrentWorkNotices(state);
+        var keys = notices.Select(n => n.Key).ToHashSet(StringComparer.Ordinal);
+        return notices.Any(n => n.Objective.LastOwnerNoticeKey != n.Key) ||
+            state.Notifications.Any(n => n.Category == "Development" && n.SourceKey.StartsWith("work:", StringComparison.Ordinal) &&
+                n.ResolvedAtUtc is null && !keys.Contains(n.SourceKey));
+    }
+
+    public static void SyncWorkNotices(ArcherState state, DateTimeOffset now)
+    {
+        var notices = CurrentWorkNotices(state);
+        var keys = notices.Select(n => n.Key).ToHashSet(StringComparer.Ordinal);
+        foreach (var prior in state.Notifications.Where(n => n.Category == "Development" &&
+            n.SourceKey.StartsWith("work:", StringComparison.Ordinal) && n.ResolvedAtUtc is null && !keys.Contains(n.SourceKey)))
+            prior.ResolvedAtUtc = now;
+        foreach (var notice in notices)
+        {
+            if (notice.Objective.LastOwnerNoticeKey == notice.Key) continue;
+            notice.Objective.LastOwnerNoticeKey = notice.Key;
+            var existing = state.Notifications.FirstOrDefault(n => n.SourceKey == notice.Key);
+            if (existing is not null) continue;
+            var title = notice.Status == "ready for review" ? "Draft ready for review" : "Assignment needs attention";
+            var project = notice.Project.Name;
+            var detail = notice.Objective.Description;
+            state.Notifications.Add(new OperatorNotification
+            {
+                SourceKey = notice.Key, Category = "Development", Priority = "Attention",
+                Title = title,
+                Summary = (project + ": " + detail)[..Math.Min(project.Length + 2 + detail.Length, 240)] +
+                    ". Open Work to review recorded evidence; nothing was merged or deployed.",
+                OccurredAtUtc = now
+            });
+        }
+    }
+
+    public static string WorkSummary(ArcherState state)
+    {
+        var notices = CurrentWorkNotices(state);
+        var active = state.Projects.SelectMany(p => p.Objectives.Where(o => o.AcceptedAtUtc is null)
+            .Select(o => ConversationAssignments.PlainStatus(o, state.DevelopmentBatches.Where(b => b.ProjectId == p.Id && b.ObjectiveId == o.Id))))
+            .Count(x => x is "planning" or "queued" or "working" or "checking work" or "reassessing" or "checking PR description");
+        return $"Development: {notices.Count(n => n.Status == "ready for review")} ready for review; " +
+            $"{active} active or queued; {notices.Count(n => n.Status == "needs attention")} need attention.";
+    }
+
+    public static object Overview(ArcherState s, OwnerToday.Snapshot? today = null) => new
+    {
+        today = today ?? OwnerToday.Build(s, DateTimeOffset.UtcNow),
+        reviewEnabled = ReviewsEnabled,
         conversation = s.Conversation.TakeLast(50).Select(c => new { c.Id, c.Role, c.Content, c.CreatedAtUtc }).ToArray(),
         assignments = s.Projects.SelectMany(p => p.Objectives.TakeLast(10).Select(o =>
         {
@@ -80,14 +200,20 @@ public static class CompanionBridge
                 deliverableStatus = latest?.DeliverableStatus,
                 deliverableDetail = latest?.DeliverableDetail is { } detail
                     ? detail[..Math.Min(detail.Length, 800)] : null,
+                reviewCandidate = ReviewsEnabled ? Reviewable(s, p, o) : null,
                 reviewUrl = status == "ready for review" ? VerifiedReviewUrl(p, o, related) : null,
                 inspectionUrl = status == "needs attention" ? BlockedInspectionUrl(p, o, latest) : null
             };
         })).TakeLast(40).ToArray(),
         research = s.Missions.Where(m => m.Summary == "Owner-authorized conversational research").Take(20).Select(m => new { m.Id, m.Title, m.Status,
             findings = m.Artifacts.LastOrDefault()?.Content is { } content ? content[..Math.Min(content.Length, 6000)] : null }).ToArray(),
-        alerts = s.Notifications.Take(20).Select(n => new { n.Id, n.Title, n.Summary, n.Priority, n.ReadAtUtc }).ToArray(),
-        overnightSummary = ConversationOperatorControls.OvernightReport(s, DateTimeOffset.UtcNow)
+        alerts = s.Notifications.OrderByDescending(n => n.ResolvedAtUtc is null && n.AcknowledgedAtUtc is null && n.Priority != "Information")
+            .ThenByDescending(n => n.OccurredAtUtc).Take(20)
+            .Select(n => new { n.Id, n.Title, n.Summary, n.Priority, n.ReadAtUtc, n.OccurredAtUtc, n.ResolvedAtUtc, n.AcknowledgedAtUtc }).ToArray(),
+        overnightSummary = ConversationOperatorControls.OvernightReport(s, DateTimeOffset.UtcNow),
+        workSummary = WorkSummary(s),
+        latestDailyReport = s.BusinessWorkspace.DailyReports.OrderByDescending(r => r.GeneratedAtUtc).Take(1)
+            .Select(r => new { r.LocalDay, r.GeneratedAtUtc, text = r.Text[..Math.Min(r.Text.Length, 6000)] }).FirstOrDefault()
     };
 
     // Durably reserve the exact owner request before any external call. A
@@ -115,3 +241,4 @@ public static class CompanionBridge
         return new(receipt.Status, receipt.Answer);
     }
 }
+

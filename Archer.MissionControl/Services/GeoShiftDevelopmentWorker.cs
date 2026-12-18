@@ -12,17 +12,20 @@ public sealed class ProjectDevelopmentWorker(
 {
     public static bool Enabled => Environment.GetEnvironmentVariable("ARCHER_PROJECT_AUTONOMY_ENABLED") == "true";
 
-    public async Task<DevelopmentBatch> PlanAsync(ManagedProject project, string objective, Guid? objectiveId, CancellationToken ct)
+    public async Task<DevelopmentBatch> PlanAsync(ManagedProject project, string objective, Guid? objectiveId, CancellationToken ct,
+        Func<CancellationToken, Task<bool>>? stillAuthorized = null)
     {
         if (!CanArm(project)) throw new InvalidOperationException("Project authorization or scoped credentials are missing.");
         var inventory = await reader.ListReviewableFilesAsync("https://github.com/" + project.Repository, ct, fresh: true);
-        if (inventory.Truncated) throw new InvalidOperationException("Source inventory is incomplete.");
+        if (inventory.Truncated) throw new DevelopmentPlanningException("source-incomplete", "The source inventory is incomplete. No paid planning request was made.");
         var eligible = inventory.Files.Where(f => ProjectPolicy.Eligible(project, f.Path, f.Size)).ToArray();
-        if (eligible.Length == 0) throw new InvalidOperationException("No eligible source files.");
+        if (eligible.Length == 0) throw new DevelopmentPlanningException("source-empty", "No eligible source files were found. Review the approved source roots. No paid planning request was made.");
         var ranked = ProjectRepositoryContext.Rank(eligible, objective);
         var sourceContext = ranked.Count == 0 ? "" :
             ProjectRepositoryContext.Excerpts((await reader.PreviewFilesAsync("https://github.com/" + project.Repository,
                 ranked, ct, inventory)).Files);
+        if (stillAuthorized is not null && (!await stillAuthorized(ct) || !await usage.CanDispatchPaidWorkAsync(ct)))
+            throw new DevelopmentPlanningException("authorization-or-budget", "Authorization or available funding changed before planning. No paid planning request was made.");
         var plan = await ai.PlanDevelopmentAsync(project, objective, eligible.Select(f => f.Path).ToArray(), ct,
             inventory.AllPaths, sourceContext);
         var batch = new DevelopmentBatch { Objective = objective, ProjectId = project.Id, ObjectiveId = objectiveId, Cumulative = project.CumulativeWorkspaces };
@@ -451,12 +454,15 @@ public sealed class ProjectDevelopmentWorker(
                 var p = s.Projects.Single(x => x.Id == project.Id);
                 var o = p.Objectives.Single(x => x.Id == objective.Id);
                 var currentBatch = s.DevelopmentBatches.Single(x => x.Id == batch.Id);
-                return CanArm(p) && ContinuousObjectivePolicy.Authorized(o, DateTimeOffset.UtcNow) &&
+                return CanArm(p) && ProjectPolicy.SamePlanningScope(p, project) &&
+                    o.DelegatedUntilUtc == objective.DelegatedUntilUtc &&
+                    ContinuousObjectivePolicy.Authorized(o, DateTimeOffset.UtcNow) &&
                     o.PlanningState == "Planning" && o.PlanningCyclesUsed == objective.PlanningCyclesUsed &&
                     currentBatch.WorkspaceHeadSha == batch.WorkspaceHeadSha &&
                     ContinuousObjectivePolicy.EvidenceAllowsReassessment(currentBatch);
             }, ct);
-            if (!stillAuthorized) throw new InvalidOperationException("Authorization changed before reassessment.");
+            if (!stillAuthorized || !await usage.CanDispatchPaidWorkAsync(ct))
+                throw new DevelopmentPlanningException("authorization-or-budget", "Authorization or funding changed before reassessment. No paid reassessment request was made.");
             var plan = await ai.PlanDevelopmentAsync(project, objective.Description, eligible.Select(f => f.Path).ToArray(),
                 ct, inventory.AllPaths, sourceContext, ContinuousObjectivePolicy.History(batch));
             var tasks = plan.Tasks.Select(step => new DevelopmentTask
@@ -470,10 +476,12 @@ public sealed class ProjectDevelopmentWorker(
                 var o = p.Objectives.Single(x => x.Id == objective.Id);
                 var b = s.DevelopmentBatches.Single(x => x.Id == batch.Id);
                 var now = DateTimeOffset.UtcNow;
-                if (!CanArm(p) || !ContinuousObjectivePolicy.Authorized(o, now) || o.PlanningState != "Planning" ||
-                    o.PlanningCyclesUsed != objective.PlanningCyclesUsed || b.WorkspaceHeadSha != batch.WorkspaceHeadSha)
+                if (o.PlanningState != "Planning" || o.PlanningCyclesUsed != objective.PlanningCyclesUsed ||
+                    o.DelegatedUntilUtc != objective.DelegatedUntilUtc) return false;
+                if (!CanArm(p) || !ProjectPolicy.SamePlanningScope(p, project) || !ContinuousObjectivePolicy.Authorized(o, now) ||
+                    b.WorkspaceHeadSha != batch.WorkspaceHeadSha)
                 {
-                    if (o.PlanningState == "Planning") ContinuousObjectivePolicy.Stop(o, "Blocked", "Authorization or workspace changed during reassessment.");
+                    ContinuousObjectivePolicy.Stop(o, "Blocked", "Authorization or workspace changed during reassessment.");
                     return false;
                 }
                 if (plan.Disposition is "review" or "blocked")
@@ -498,8 +506,10 @@ public sealed class ProjectDevelopmentWorker(
             {
                 var p = s.Projects.Single(x => x.Id == project.Id);
                 var o = p.Objectives.Single(x => x.Id == objective.Id);
-                if (o.PlanningState == "Planning")
-                    ContinuousObjectivePolicy.Stop(o, "Blocked", "Reassessment failed or the draft changed. No automatic paid retry.");
+                if (o.PlanningState == "Planning" && o.PlanningCyclesUsed == objective.PlanningCyclesUsed &&
+                    o.DelegatedUntilUtc == objective.DelegatedUntilUtc)
+                    ContinuousObjectivePolicy.Stop(o, "Blocked", (ex is DevelopmentPlanningException failure ? failure.OwnerDetail :
+                        "Reassessment failed or the draft changed.") + " No automatic paid retry.");
                 return true;
             }, CancellationToken.None);
         }
@@ -512,9 +522,7 @@ public sealed class ProjectDevelopmentWorker(
             .OrderByDescending(p => p.Priority)
             .SelectMany(p => p.Objectives.OrderBy(o => o.CreatedAtUtc).Select(o => (Project: p, Objective: o)))
             .FirstOrDefault(x => ProjectPolicy.CanPlanDelegated(x.Project, x.Objective, DateTimeOffset.UtcNow)
-                && ProjectPolicy.AttemptsToday(s, x.Project.Id, DateTimeOffset.UtcNow) < x.Project.DailyAttemptLimit
-                && !s.DevelopmentBatches.Any(b => b.ProjectId == x.Project.Id &&
-                    (b.Armed || b.Tasks.Any(t => t.Status is "Editing" or "Publishing")))), ct);
+                && ProjectPolicy.InitialPlanningCapacityAvailable(s, x.Project, x.Objective, DateTimeOffset.UtcNow)), ct);
         if (candidate.Project is null) return;
         var project = candidate.Project;
         var objective = candidate.Objective;
@@ -528,7 +536,7 @@ public sealed class ProjectDevelopmentWorker(
             {
                 var p = s.Projects.Single(x => x.Id == project.Id);
                 var o = p.Objectives.Single(x => x.Id == objective.Id);
-                if (o.PlanningState == "Delegated")
+                if (o.PlanningState == "Delegated" && o.DelegatedUntilUtc == objective.DelegatedUntilUtc)
                 { o.PlanningState = "Not delegated"; o.DelegatedUntilUtc = null; o.PlanningDetail = "Independent CI unavailable; no paid planning attempt made."; }
                 return true;
             }, ct);
@@ -538,30 +546,36 @@ public sealed class ProjectDevelopmentWorker(
         {
             var p = s.Projects.Single(x => x.Id == project.Id);
             var o = p.Objectives.Single(x => x.Id == objective.Id);
-            if (!CanArm(p) || s.DevelopmentBatches.Count >= 100 ||
-                s.DevelopmentBatches.Any(b => b.ProjectId == p.Id &&
-                    (b.ObjectiveId == o.Id || b.Armed || b.Tasks.Any(t => t.Status is "Editing" or "Publishing"))) ||
-                ProjectPolicy.AttemptsToday(s, p.Id, DateTimeOffset.UtcNow) >= p.DailyAttemptLimit)
+            if (!CanArm(p) || !ProjectPolicy.SamePlanningScope(p, project) ||
+                o.DelegatedUntilUtc != objective.DelegatedUntilUtc || o.Description != objective.Description ||
+                !o.DependsOn.SequenceEqual(objective.DependsOn) ||
+                o.Continuous != objective.Continuous || o.MaxCodingAttempts != objective.MaxCodingAttempts ||
+                o.MaxPlanningCycles != objective.MaxPlanningCycles || o.ResumeDelegationAfterRestart != objective.ResumeDelegationAfterRestart ||
+                !ProjectPolicy.InitialPlanningCapacityAvailable(s, p, o, DateTimeOffset.UtcNow))
                 return false;
             return ProjectPolicy.ClaimDelegated(p, o, DateTimeOffset.UtcNow);
         }, ct);
         if (!claimed) return;
         try
         {
-            var batch = await PlanAsync(project, objective.Description, objective.Id, ct);
+            var batch = await PlanAsync(project, objective.Description, objective.Id, ct, async token =>
+                await store.ReadAsync(s =>
+                {
+                    var p = s.Projects.SingleOrDefault(x => x.Id == project.Id);
+                    var o = p?.Objectives.SingleOrDefault(x => x.Id == objective.Id);
+                    return p is not null && o is not null && CanArm(p) &&
+                        ProjectPolicy.MayContinueInitialPlanning(s, p, o, project, objective, DateTimeOffset.UtcNow);
+                }, token));
             await store.UpdateAsync(s =>
             {
                 var p = s.Projects.Single(x => x.Id == project.Id);
                 var o = p.Objectives.Single(x => x.Id == objective.Id);
                 var now = DateTimeOffset.UtcNow;
                 var remaining = p.DailyAttemptLimit - ProjectPolicy.AttemptsToday(s, p.Id, now);
-                if (o.PlanningState != "Planning" || !CanArm(p) || !ProjectPolicy.ObjectiveReady(p, o) ||
-                    o.DelegatedUntilUtc is null || o.DelegatedUntilUtc <= now || remaining <= 0 ||
-                    s.DevelopmentBatches.Count >= 100 || s.DevelopmentBatches.Any(b => b.ProjectId == p.Id &&
-                        (b.ObjectiveId == o.Id || b.Armed || b.Tasks.Any(t => t.Status is "Editing" or "Publishing"))))
+                if (!ProjectPolicy.SameInitialPlanningClaim(o, objective)) return false;
+                if (!CanArm(p) || !ProjectPolicy.MayContinueInitialPlanning(s, p, o, project, objective, now))
                 {
-                    o.PlanningState = "Blocked"; o.DelegatedUntilUtc = null;
-                    o.PlanningDetail = "Authorization changed during planning; no automatic batch published.";
+                    ContinuousObjectivePolicy.Stop(o, "Blocked", "Authorization changed during planning; no automatic batch published.");
                     return false;
                 }
                 // The owner authorized the registered repository roots, one
@@ -588,13 +602,16 @@ public sealed class ProjectDevelopmentWorker(
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
-            logger.LogWarning("Delegated project planning stopped: {Type}", ex.GetType().Name);
+            logger.LogWarning("Delegated project planning stopped: {Type}, {Reason}", ex.GetType().Name,
+                ex is DevelopmentPlanningException failure ? failure.Reason : "unexpected");
             await store.UpdateAsync(s =>
             {
                 var p = s.Projects.Single(x => x.Id == project.Id);
                 var o = p.Objectives.Single(x => x.Id == objective.Id);
+                if (!ProjectPolicy.SameInitialPlanningClaim(o, objective)) return false;
                 o.PlanningState = "Blocked"; o.DelegatedUntilUtc = null;
-                o.PlanningDetail = "Planning failed or exceeded bounds; no automatic paid retry.";
+                o.PlanningDetail = (ex is DevelopmentPlanningException detail ? detail.OwnerDetail :
+                    "Planning could not complete. Review source access, independent CI and AI configuration.") + " No automatic paid retry.";
                 ProjectPolicy.AddMemory(p, "Execution blocker", o.Description + " | " + o.PlanningDetail, true);
                 return true;
             }, CancellationToken.None);

@@ -1,0 +1,11 @@
+[Unit]
+Description=Check Archer private local health every five minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+AccuracySec=30s
+Unit=archer-health-probe.service
+
+[Install]
+WantedBy=timers.target

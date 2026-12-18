@@ -41,6 +41,14 @@ Check(GatewayScopes.Allows(Scopes("conversation:write"), "conversation:write"), 
 Check(!GatewayScopes.Allows(Scopes("conversation:read", false), "conversation:read"), "unsigned identity cannot read");
 Check(!GatewayScopes.Allows(Scopes("conversation:read conversation:write"), "admin:all"), "no admin operation can be implied by owner scopes");
 
+Check(!GatewayScopes.CanAcceptReview(Scopes("conversation:read conversation:write"), true), "chat token never grants review");
+Check(!GatewayScopes.CanAcceptReview(Scopes("conversation:read conversation:write review:accept"), false), "review disabled unless explicitly opted in");
+Check(GatewayScopes.CanAcceptReview(Scopes("conversation:read conversation:write review:accept"), true), "distinct authenticated owner scope required");
+challenge=Begin();
+Check(!guard.Consume(challenge.Ticket,"POST",DeviceProof.Review,body,key,Sign(challenge),now),"message proof cannot become acceptance");
+challenge=Begin(DeviceProof.Review);
+Check(guard.Consume(challenge.Ticket,"POST",DeviceProof.Review,body,key,Sign(challenge),now),"review proof bound to exact route and body");
+
 var config=new Dictionary<string,string>{
  ["ARCHER_PRIVATE_GATEWAY_ENABLED"]="true",["ARCHER_PRIVATE_HOST"]="archer.owner.ts.net",
  ["ARCHER_PRIVATE_AUTH0_DOMAIN"]="dev-example.us.auth0.com",["ARCHER_PRIVATE_NATIVE_CLIENT_ID"]="example_native_client",
@@ -75,6 +83,9 @@ config["ARCHER_COMPANION_DEVICE_SHA256"]=fingerprint;
 var pocket=PrivateSettings.Load(k=>config.GetValueOrDefault(k));
 Check(Auth0OwnerClaimPolicy.AcceptValidatedClaims(Claims("auth0|fixture","example_pocket_client"),pocket.Owner),"exact SPA owner claim");
 Check(!Auth0OwnerClaimPolicy.AcceptValidatedClaims(Claims("auth0|fixture","example_native_client"),pocket.Owner),"native credentials not accepted in browser mode");
+Check(!PocketBoundary.Allows(pocket,pocket.Host,"POST",DeviceProof.Review,origin,false,0), "review route closed by default");
+Check(PocketBoundary.Allows(pocket,pocket.Host,"POST",DeviceProof.Review,origin,false,0,true), "explicit review route opt-in");
+Check(!PocketBoundary.Allows(enrollment,enrollment.Host,"POST",DeviceProof.Review,origin,false,0,true), "enrollment cannot review even if opted in");
 Check(PocketBoundary.Allows(pocket,pocket.Host,"POST",DeviceProof.Message,origin,false,0),"exact same-origin message");
 foreach(var rejected in new string?[]{null,"null","https://evil.example","https://"+pocket.Host+".evil.example"})
     Check(!PocketBoundary.Allows(pocket,pocket.Host,"POST",DeviceProof.Message,rejected,false,0),"wrong/missing Origin rejected");
@@ -85,3 +96,4 @@ Check(!PocketBoundary.Allows(pocket,pocket.Host,"GET","/pocket.js",null,true,10)
 Check(!PocketBoundary.Allows(pocket,pocket.Host,"GET","/",null,true,4097),"oversize callback rejected");
 config["ARCHER_PRIVATE_NATIVE_CLIENT_ID"]="example_native_client";
 try { PrivateSettings.Load(k=>config.GetValueOrDefault(k)); throw new Exception("Dual clients accepted"); } catch(InvalidOperationException) { Check(true,"browser and native clients cannot be combined"); }
+

@@ -9,7 +9,7 @@ internal static class PocketBoundary
         "/manifest.webmanifest", "/archer-icon.svg", "/pocket-config.json"];
 
     internal static bool Allows(PrivateSettings settings, string host, string method,
-        string path, string? origin, bool hasQuery, int queryLength)
+        string path, string? origin, bool hasQuery, int queryLength, bool reviewEnabled = false)
     {
         if (!settings.Pocket)
             return (host == settings.Host || host is "127.0.0.1" or "localhost") &&
@@ -24,6 +24,7 @@ internal static class PocketBoundary
         if (hasQuery || settings.EnrollmentOnly) return false;
         return (method == "GET" && path == DeviceProof.Overview) ||
             (method == "POST" && origin == "https://" + settings.Host &&
-                path is "/v1/challenge" or DeviceProof.Message or DeviceProof.Receipt);
+                (path is "/v1/challenge" or DeviceProof.Message or DeviceProof.Receipt || (reviewEnabled && path == DeviceProof.Review)));
     }
 }
+

@@ -375,6 +375,8 @@ public sealed class ProjectObjective
     public bool Continuous { get; set; }
     public string PlanningState { get; set; } = "Not delegated";
     public string? PlanningDetail { get; set; }
+    // Last locally materialized review/blocker event; survives inbox pruning and restart.
+    public string? LastOwnerNoticeKey { get; set; }
 }
 public sealed class ProjectMemoryEntry
 {
@@ -407,6 +409,7 @@ public sealed class ProjectPlanTaskDraft
     public List<string> ContextPaths { get; set; } = [];
 }
 
+public sealed record QueueObjectivesRequest(Guid[]? ObjectiveIds, bool Confirm, bool ResumeAfterRestart = false);
 public sealed record DelegateObjectiveRequest(bool Confirm, bool ResumeAfterRestart = false, int MaxPlanningCycles = 1, int MaxCodingAttempts = 6);
 
 public sealed class SandboxEvidence
@@ -417,3 +420,4 @@ public sealed class SandboxEvidence
     public string Detail { get; set; } = "";
     public DateTimeOffset RecordedAtUtc { get; set; } = DateTimeOffset.UtcNow;
 }
+

@@ -39,20 +39,42 @@
     </section>
     <section id="workspace" hidden>
       <nav aria-label="Workspace">
-        <button data-tab="chat" aria-selected="true">Conversation</button>
-        <button data-tab="work" aria-selected="false">Work</button>
-        <button data-tab="inbox" aria-selected="false">Inbox</button>
+        <button data-tab="today" aria-selected="true">Today</button>
+        <button data-tab="chat" aria-selected="false">Chat</button>
+        <button data-tab="work" aria-selected="false">Work <span id="work-count" class="nav-count" hidden></span></button>
+        <button data-tab="inbox" aria-selected="false">Inbox <span id="inbox-count" class="nav-count" hidden></span></button>
       </nav>
-      <section id="chat" class="tab">
+      <section id="today" class="tab">
+        <div class="today-head"><h2>Today</h2><p id="today-time" class="muted" role="status">Loading current records…</p></div>
+        <div id="today-content" hidden>
+          <section class="panel today-action">
+            <h3 id="today-action"></h3>
+            <p id="today-detail" class="muted"></p>
+            <button id="today-open" class="secondary" type="button">View work</button>
+          </section>
+          <div class="today-metrics">
+            <div class="panel today-metric"><span>Research steps · 24h</span><strong id="today-completed">—</strong></div>
+            <div class="panel today-metric"><span>Running / queued</span><strong id="today-running">—</strong></div>
+            <div class="panel today-metric"><span>AI estimate · 24h</span><strong id="today-cost">—</strong><small id="today-cost-note"></small></div>
+            <div class="panel today-metric"><span>Recorded revenue · UTC month</span><strong id="today-revenue">—</strong><small id="today-expense"></small></div>
+          </div>
+          <h2>Needs your decision</h2><div id="today-decisions"></div>
+          <h2>In progress</h2><div id="today-active"></div>
+          <h2>Up next</h2><p id="today-queue" class="muted"></p><div id="today-backlog"></div>
+          <p class="note">Recorded work and cash; estimates are not provider bills. A verified draft is not a production release.</p>
+        </div>
+      </section>
+      <section id="chat" class="tab" hidden>
         <h2 class="sr-only">Conversation</h2>
         <div id="messages" class="messages" role="log" aria-live="polite"></div>
         <div id="pending" class="panel" hidden>
-          <strong>Message status unknown</strong>
+          <strong id="pending-title">Message status unknown</strong>
           <p>Check whether Archer received your last message. It won't be resent automatically.</p>
           <button id="receipt">Check message status</button>
           <p id="receipt-status" role="status"></p>
-          <button id="discard" class="secondary" hidden>Clear unresolved receipt</button>
+          <button id="discard" class="secondary" hidden>Clear message status</button>
         </div>
+        <p id="write-help" class="panel" role="status" hidden>Read-only connection. Archer is reachable, but this sign-in does not have confirmed message permission. Refresh or sign in again; if it persists, check the Auth0 conversation:write permission. Any unresolved receipt is retained.</p>
         <form id="composer">
           <label for="message" class="sr-only">Message Archer</label>
           <textarea id="message" maxlength="3000" rows="3" placeholder="Message Archer…" required></textarea>
@@ -62,18 +84,27 @@
       </section>
       <section id="work" class="tab" hidden>
         <h2>Work</h2>
+        <p id="work-summary" class="muted" role="status"></p>
         <div id="assignments"></div>
         <h2>Research</h2>
         <div id="research"></div>
       </section>
       <section id="inbox" class="tab" hidden>
+        <h2>Your briefing</h2>
+        <p id="work-digest" class="muted"></p>
+        <p id="briefing" class="panel"></p>
+        <details id="daily-report-panel" class="panel" hidden>
+          <summary>Read saved daily business report</summary>
+          <p id="daily-report-date" class="muted"></p>
+          <p id="daily-report-text"></p>
+        </details>
         <h2>Needs your attention</h2>
         <div id="alerts"></div>
-        <h2>Latest briefing</h2>
-        <p id="briefing" class="panel"></p>
+        <p class="note">New items appear while Pocket is open. This is an in-app inbox, not a background push notification.</p>
       </section>
       <p class="note">Private owner access. Cost changes, releases, and account administration remain on the desktop dashboard.</p>
     </section>
   </main>
 </body>
 </html>
+
