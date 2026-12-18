@@ -40,14 +40,14 @@
     <section id="workspace" hidden>
       <nav aria-label="Workspace">
         <button data-tab="chat" aria-selected="true">Conversation</button>
-        <button data-tab="work" aria-selected="false">Work</button>
+        <button data-tab="work" aria-selected="false">Work <span id="work-count" class="nav-count" hidden></span></button>
         <button data-tab="inbox" aria-selected="false">Inbox</button>
       </nav>
       <section id="chat" class="tab">
         <h2 class="sr-only">Conversation</h2>
         <div id="messages" class="messages" role="log" aria-live="polite"></div>
         <div id="pending" class="panel" hidden>
-          <strong>Message status unknown</strong>
+          <strong id="pending-title">Message status unknown</strong>
           <p>Check whether Archer received your last message. It won't be resent automatically.</p>
           <button id="receipt">Check message status</button>
           <p id="receipt-status" role="status"></p>
@@ -63,6 +63,7 @@
       </section>
       <section id="work" class="tab" hidden>
         <h2>Work</h2>
+        <p id="work-summary" class="muted" role="status"></p>
         <div id="assignments"></div>
         <h2>Research</h2>
         <div id="research"></div>
