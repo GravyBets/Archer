@@ -10,6 +10,9 @@ using Microsoft.IdentityModel.Tokens;
 // Run behind owner-managed private HTTPS ingress ONLY (no public Funnel).
 var settings = PrivateSettings.Load(Environment.GetEnvironmentVariable);
 var builder = WebApplication.CreateBuilder(args);
+// OAuth redirect query strings may carry a short-lived authorization code.
+// Do not log incoming request URLs (including callback parameters).
+builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 builder.WebHost.ConfigureKestrel(o => {
     o.Listen(IPAddress.Loopback,5094); o.AddServerHeader=false; o.Limits.MaxRequestBodySize=16_384;
 });
@@ -47,14 +50,54 @@ app.Use(async(context,next)=>{
     context.Response.Headers["Referrer-Policy"]="no-referrer";
     // Only the fixed local listener and configured private hostname. Never
     // use forwarded headers as authentication or derive core destinations.
+    var origins = context.Request.Headers["Origin"];
     if(context.Connection.RemoteIpAddress is not { } remote || !IPAddress.IsLoopback(remote) ||
-       (context.Request.Host.Host != settings.Host && context.Request.Host.Host != "127.0.0.1" && context.Request.Host.Host != "localhost") ||
-       context.Request.Headers.ContainsKey("Origin") || context.Request.QueryString.HasValue)
+       origins.Count > 1 ||
+       (context.Request.Headers.ContainsKey("Origin") && origins.Count != 1) ||
+       !PocketBoundary.Allows(settings, context.Request.Host.Host, context.Request.Method,
+           context.Request.Path.Value ?? "", origins.Count == 1 ? origins[0] : null,
+           context.Request.QueryString.HasValue, context.Request.QueryString.Value?.Length ?? 0))
     { context.Response.StatusCode=403; return; }
+    if (settings.Pocket)
+    {
+        context.Response.Headers["Content-Security-Policy"] =
+            "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; script-src 'self'; style-src 'self'; " +
+            "connect-src 'self' " + settings.Owner.Issuer + "; frame-src " + settings.Owner.Issuer +
+            "; img-src 'self'; manifest-src 'self'; form-action " + settings.Owner.Issuer + "; object-src 'none'";
+        context.Response.Headers["X-Frame-Options"] = "DENY";
+    }
     await next();
 });
 app.UseRateLimiter(); app.UseAuthentication(); app.UseAuthorization();
 app.MapGet("/health/live",()=>Results.Ok(new {status="ok"}));
+if (settings.Pocket)
+{
+    // Exact static asset allowlist only; no directory browsing, service worker
+    // or general file/static middleware. The desktop is never an upstream.
+    var assets = new Dictionary<string, (string File, string ContentType)>
+    {
+        ["/"] = ("index.html", "text/html; charset=utf-8"),
+        ["/pocket.css"] = ("pocket.css", "text/css; charset=utf-8"),
+        ["/pocket.js"] = ("pocket.js", "application/javascript"),
+        ["/private-client.js"] = ("private-client.js", "application/javascript"),
+        ["/device-keys.js"] = ("device-keys.js", "application/javascript"),
+        ["/auth0-spa-js.production.js"] = ("auth0-spa-js.production.js", "application/javascript"),
+        ["/manifest.webmanifest"] = ("manifest.webmanifest", "application/manifest+json"),
+        ["/archer-icon.svg"] = ("archer-icon.svg", "image/svg+xml")
+    };
+    foreach (var (route, asset) in assets)
+    {
+        var file = Path.Combine(AppContext.BaseDirectory, "pocket", asset.File);
+        if (!File.Exists(file)) throw new InvalidOperationException("Pocket release assets missing.");
+        app.MapGet(route, () => Results.File(file, asset.ContentType));
+    }
+    app.MapGet("/pocket-config.json", () => Results.Ok(new
+    {
+        domain = new Uri(settings.Owner.Issuer).Host,
+        clientId = settings.Owner.NativeClientId, audience = settings.Owner.Audience,
+        enrollmentOnly = settings.EnrollmentOnly
+    }));
+}
 app.MapPost("/v1/challenge", (ChallengeRequest request, HttpContext ctx) =>
 {
     if(request.Method is null || request.Path is null || request.BodyHash is null ||

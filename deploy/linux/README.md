@@ -102,3 +102,103 @@ It reads but never prints keys or contents, checks the stopped core, exact singl
 After starting via the private SSH tunnel, open Business Dashboard > First-dollar sprint. Prepare the target date: Archer saves an inactive bounded GeoShift development objective and a separate inactive market-validation mission, without changing existing project permissions. Check local readiness, then use Developer and Mission Control to independently authorize work within the existing caps. Verify live source/CI with the existing repository verification action first. AI-budget exhaustion now defers background claims without using up new planning or research attempts; authorizations still expire and actual reservations still independently enforce request estimates. No automatic restart or extension of authorization beyond previously approved scope.
 
 The handoff deliberately does not implement a payment integration, contact any prospect, create a GitHub issue, modify GeoShift, merge or deploy a draft. Actual customer payment must be collected and verified by the owner; manually recorded revenue is not proof of settlement.
+
+## Archer Pocket — private iPhone Home Screen app (no Apple signing)
+
+This is a separate, opt-in browser client for the exact same scoped companion
+API, not the old GitHub Pages login-only preview. Use the current reviewed
+Linux staging bundle. The source does not install or turn on anything by itself.
+The native signed app is still supported by the default native-only mode.
+Neither mode exposes the desktop dashboard or arbitrary core endpoints.
+
+**Cost and trust:** No Apple Developer membership or additional web hosting
+is required. The current transport uses Tailscale Serve with owner-only ACLs;
+check the provider's current plan terms. The free Personal plan is for
+non-commercial use, so use it only for eligible personal testing; get explicit
+owner approval for any paid business networking plan before commercial use.
+Never enable a paid plan, Funnel, public proxy or new public firewall port as a
+shortcut. Model messages use the existing core allowance and caps.
+The browser key is non-extractable WebCrypto, not attested Secure Enclave
+hardware. Safari or deleting/reinstalling the Home Screen app can erase it.
+Auth0 tokens stay in memory; no private data is intentionally cached offline.
+No APNs/push, background voice, budget-changing UI or merge/deploy API.
+
+### One-time personal device setup
+
+1. Use the private device network on the server and iPhone. In the network
+   administration console, ensure access is restricted to only your personal
+   devices, enable HTTPS certificates, and choose the exact server
+   `*.ts.net` hostname. Review current Tailscale Serve instructions
+   (https://tailscale.com/docs/features/tailscale-serve); do not use Funnel.
+   No general admin endpoint is proxied. Keep SSH and the existing firewall.
+2. In the existing Auth0 **Archer Pocket Dev** SPA registration (not the
+   Native registration), add the exact `https://YOUR_PRIVATE_HOST/` to
+   Allowed Callback URLs and Allowed Logout URLs, and the exact
+   `https://YOUR_PRIVATE_HOST` to Allowed Web Origins. Preserve any
+   existing configuration, but never add wildcards. Confirm that the API
+   audience is `https://archer.example/api/dev`, the owner account is the
+   exact Auth0 database user and the SPA can request
+   `conversation:read conversation:write`. No client secret in browser code.
+3. On the personal server, extract the reviewed bundle into a fresh private
+   directory and verify the checksum/commit as above. Run the new first-install
+   helper with the exact commit. It asks for only the private hostname, SPA
+   public client ID and exact owner user_id, creates a separate service
+   account/config, and stages *enrollment-only* Pocket; the running core and
+   all paid-operation settings are untouched.
+
+   ```bash
+   sudo bash setup/stage-pocket.sh "$PWD" EXACT_REVIEWED_COMMIT_SHA
+   sudo systemctl start archer-private-gateway.service
+   curl --fail http://127.0.0.1:5094/health/live
+   # After confirming no other Serve configuration and private ACLs:
+   sudo tailscale serve --bg http://127.0.0.1:5094
+   sudo tailscale serve status
+   ```
+
+   Confirm the proxy says tailnet-only HTTPS, not public. Verify from the
+   iPhone using its private network. Never forward 5087 or 5094 directly.
+   From an unapproved/off-network device, the private URL must not be reachable.
+4. On iPhone Safari, open the private URL, use Share → Add to Home Screen,
+   then open **Archer from its Home Screen icon** before signing in.
+   Tap Prepare this device after login and compare/copy the *full* raw
+   P-256 SHA-256 fingerprint to the server. No data or AI access exists in
+   enrollment-only mode; an Auth0 session is not approval. Do not copy the
+   old GitHub Pages SPKI fingerprint into this configuration.
+5. In the desktop UI verify no current paid or development work is in flight.
+   Pause recurring work if needed, ensure the private state backup and recovery
+   are verified, then deliberately stop the services. Run the approval helper
+   from the same trusted release. It makes private, non-overwriting backups
+   of both configurations and changes only the bridge key and pinned browser
+   fingerprint/activation mode; it never touches state or authorizations.
+   Do not put the fingerprint or credentials in public GitHub issues.
+
+   ```bash
+   sudo systemctl stop archer-private-gateway.service archer-core.service
+   sudo python3 setup/approve-pocket.py
+   sudo systemctl start archer-core.service
+   sudo systemctl start archer-private-gateway.service
+   sudo bash setup/preflight.sh --live
+   ```
+
+   Stop on failure. Full preflight includes backup configuration and does not
+   prove working phone authentication or network isolation. Do not use it as
+   a shortcut around missing backup/ACL checks.
+6. Open Archer on the approved iPhone, tap Check connection, and confirm shared
+   conversation, work progress and inbox. Start with a **read-only** refresh,
+   then send one short message only if authorized under the current AI budget.
+   Verify it appears in the original desktop conversation and reconcile usage.
+   Check interrupted-request status instead of sending again. Confirm signing
+   out clears the UI and another browser cannot read the data. Only after the
+   acceptance test and review enable the gateway service for boot.
+   (Cost and approval controls remain on the desktop.) Keep a known-good backup.
+
+### Revocation
+
+Stop the gateway promptly if the phone is lost, disable its private-network
+access, revoke Auth0 sessions, and remove its approved key. Do not keep running
+a gateway with stale approval or reuse a fingerprint from a different app
+origin. The first-install helper intentionally refuses existing gateway paths
+and accounts; replacement/re-enrollment requires a reviewed stopped-service
+reconfiguration. The browser mode and native mode cannot run simultaneously
+in this gateway. Review the two root-only before-pocket config backups for
+rollback; never revert the usage/state ledger as a way to reset limits.

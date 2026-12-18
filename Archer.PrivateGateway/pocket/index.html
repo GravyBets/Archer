@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0d1722">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Archer">
+  <title>Archer</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/archer-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/pocket.css">
+  <script src="/auth0-spa-js.production.js" defer></script>
+  <script src="/device-keys.js" defer></script>
+  <script src="/private-client.js" defer></script>
+  <script src="/pocket.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <img src="/archer-icon.svg" width="42" height="42" alt="">
+      <div><h1>Archer</h1><p id="connection">Checking connection…</p></div>
+      <button id="refresh" class="secondary" hidden>Refresh</button>
+      <button id="logout" class="secondary" hidden>Sign out</button>
+    </header>
+    <p id="notice" role="status" aria-live="polite"></p>
+    <section id="setup" class="panel">
+      <h2 id="setup-title">Connect your iPhone</h2>
+      <p id="setup-message">Sign in with your owner account.</p>
+      <button id="login" hidden>Sign in</button>
+      <button id="prepare" hidden>Prepare this device</button>
+      <div id="pairing" hidden>
+        <p>Approve this exact public fingerprint on your server. Keep this Home Screen app installed so the key stays on this device.</p>
+        <output id="fingerprint"></output>
+        <button id="copy" class="secondary">Copy fingerprint</button>
+        <button id="connect" class="secondary">Check connection</button>
+      </div>
+    </section>
+    <section id="workspace" hidden>
+      <nav aria-label="Workspace">
+        <button data-tab="chat" aria-selected="true">Conversation</button>
+        <button data-tab="work" aria-selected="false">Work</button>
+        <button data-tab="inbox" aria-selected="false">Inbox</button>
+      </nav>
+      <section id="chat" class="tab">
+        <h2 class="sr-only">Conversation</h2>
+        <div id="messages" class="messages" role="log" aria-live="polite"></div>
+        <div id="pending" class="panel" hidden>
+          <strong>Message status unknown</strong>
+          <p>Check whether Archer received your last message. It won't be resent automatically.</p>
+          <button id="receipt">Check message status</button>
+          <p id="receipt-status" role="status"></p>
+          <button id="discard" class="secondary" hidden>Clear unresolved receipt</button>
+        </div>
+        <form id="composer">
+          <label for="message" class="sr-only">Message Archer</label>
+          <textarea id="message" maxlength="3000" rows="3" placeholder="Message Archer…" required></textarea>
+          <button id="send" type="submit">Send</button>
+        </form>
+        <p class="note">Sending may use your existing AI allowance or authorize a supported assignment. Spending controls remain on the server.</p>
+      </section>
+      <section id="work" class="tab" hidden>
+        <h2>Work</h2>
+        <div id="assignments"></div>
+        <h2>Research</h2>
+        <div id="research"></div>
+      </section>
+      <section id="inbox" class="tab" hidden>
+        <h2>Needs your attention</h2>
+        <div id="alerts"></div>
+        <h2>Latest briefing</h2>
+        <p id="briefing" class="panel"></p>
+      </section>
+      <p class="note">Private owner access. Cost changes, releases, and account administration remain on the desktop dashboard.</p>
+    </section>
+  </main>
+</body>
+</html>

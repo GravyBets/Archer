@@ -7,4 +7,9 @@
     <Compile Include="../Archer.RemoteGateway/Auth0OwnerSignInSettings.cs" Link="Auth0OwnerSignInSettings.cs" />
     <Compile Include="../Archer.RemoteGateway/Auth0OwnerClaimPolicy.cs" Link="Auth0OwnerClaimPolicy.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <Content Include="pocket/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../web/archer-pocket/device-keys.js" Link="pocket/device-keys.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../web/archer-pocket/assets/archer-icon.svg" Link="pocket/archer-icon.svg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

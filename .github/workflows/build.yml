@@ -35,6 +35,10 @@ jobs:
           dotnet build Archer.PrivateGateway/Archer.PrivateGateway.csproj -c Release
           dotnet run --project tests/PrivateGatewayChecks/PrivateGatewayChecks.csproj -c Release
           bash -n deploy/linux/publish.sh
+          python3 tests/ValidatePocketPrivate.py
+          node tests/PocketPrivateClientChecks.mjs
+          bash tools/fetch-pocket-sdk.sh Archer.PrivateGateway/bin/Release/net10.0/pocket
+          python3 tests/SmokePrivatePocket.py
       - name: Build isolated remote gateway contract skeleton
         run: dotnet build Archer.RemoteGateway/Archer.RemoteGateway.csproj --configuration Release
       - name: Check fail-closed HTTPS ingress preflight
