@@ -56,3 +56,21 @@ main:has(#workspace:not([hidden]) #chat:not([hidden])){height:100dvh;display:fle
 
 
 #daily-report-text{white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* Phone-first executive dashboard, not the desktop administration surface. */
+nav{grid-template-columns:repeat(4,minmax(0,1fr));gap:3px}
+nav button{font-size:13px;padding:7px 3px;min-width:0}
+.today-head h2{font-size:24px;margin:15px 0 2px}
+.today-head p{margin:2px 0 12px}
+.today-action{margin:10px 0 12px;border-color:#38635f;padding:15px}
+.today-action h3{font-size:17px;line-height:1.35}
+.today-action button{width:100%;margin-top:6px}
+.today-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.today-metric{display:flex;flex-direction:column;min-width:0;margin:0;padding:12px;gap:6px}
+.today-metric span,.today-metric small{font-size:11px;color:var(--muted);line-height:1.3}
+.today-metric strong{font-size:clamp(17px,4.6vw,23px);font-weight:650;overflow-wrap:anywhere}
+.today-row{border:1px solid var(--edge);background:var(--panel);padding:12px;border-radius:12px;margin:8px 0}
+.today-row h3{line-height:1.4}
+.today-row .status{font-size:12px;color:var(--accent)}
+.today-row .secondary{width:100%;font-size:13px}
+@media(max-width:370px){nav button{font-size:11px;padding:6px 1px}.nav-count{font-size:10px;margin-left:1px;min-width:15px;height:15px}}
