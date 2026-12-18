@@ -57,6 +57,12 @@ canWrite=undefined;
 assert.equal((await c.overview()).canWrite,false);
 await assert.rejects(api.json(reply({data:'x'.repeat(8192)}),100));
 await assert.rejects(api.json(reply({error:'denied'},403)));
+const reviewStart=calls.length;
+const review={projectId:id,objectiveId:id,batchId:id,headSha:'a'.repeat(40)};
+await c.acceptReview(review);
+assert.deepEqual(calls.slice(reviewStart),['/v1/challenge','/v1/review']);
+assert.equal((await c.overview()).canReview,false);
+console.log('PASS: Dedicated signed review route, default review capability denied');
 console.log('PASS: Browser device raw P-256 fingerprint, exact signed route/body, same-origin no-cache requests, challenge rejection, size bounds and no automatic paid retry');
 
 // Exercise the actual app's submit/refresh/receipt handlers with a minimal
@@ -153,3 +159,4 @@ await work.click('receipt');assert.equal(work.el('discard').hidden,false);
 await work.refreshTick();assert.equal(work.el('discard').hidden,false,'refresh preserves resolved check controls');
 assert.equal(work.counts().sends,0);
 console.log('PASS: Prioritized work cards, concise titles with original objective, stable read-only refresh and no paid/receipt retries');
+
