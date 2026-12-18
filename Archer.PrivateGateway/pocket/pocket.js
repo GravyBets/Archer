@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const keys = globalThis.ArcherPocketDeviceKeys, api = globalThis.ArcherPrivatePocket;
   const terminal = new Set(['Completed','Interrupted','Limit reached','Conflict']);
-  let auth, client, config, device, busy=false, connected=false, signedIn=false, pendingId=null;
+  let auth, client, config, device, busy=false, connected=false, signedIn=false, pendingId=null, canWrite=false;
   const say = text => { $('notice').textContent=text; };
   function controls() {
     $('logout').hidden=!signedIn; $('logout').disabled=busy;
@@ -14,13 +14,14 @@
     $('connect').disabled=busy; $('copy').disabled=busy;
     $('workspace').hidden=!connected; $('setup').hidden=connected;
     $('pending').hidden=!pendingId;
-    $('send').disabled=busy || !connected || !!pendingId;
-    $('message').disabled=busy || !!pendingId;
-    $('receipt').disabled=busy || !connected;
+    $('send').disabled=busy || !connected || !canWrite || !!pendingId;
+    $('message').disabled=busy || !canWrite || !!pendingId;
+    $('receipt').disabled=busy || !connected || !canWrite;
+    $('write-help').hidden=!connected || canWrite;
     $('discard').disabled=busy;
   }
   function clearPrivate() {
-    connected=false;
+    connected=false;canWrite=false;
     for (const id of ['messages','assignments','research','alerts','briefing','receipt-status']) $(id).replaceChildren();
     $('message').value=''; $('connection').textContent='Not connected';
     controls();
@@ -77,14 +78,18 @@
     if(!signedIn||!device)return;
     await discover();
     if(config.enrollmentOnly){clearPrivate();$('setup-message').textContent='Waiting for your server to approve this device.';return;}
-    const view=await client.overview();render(view);
+    const view=await client.overview();render(view);canWrite=view.canWrite===true;
     pendingId=await api.pending('get')||null;
     connected=true;$('connection').textContent='Connected · '+new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
     $('receipt-status').textContent='';$('discard').hidden=true;controls();
   }
   async function doWork(fn,failed) {
     if(busy)return;busy=true;controls();say('');
-    try{await fn();}catch{say(failed);}finally{busy=false;controls();}
+    try{await fn();}catch(error){
+      const status=Number.isInteger(error?.httpStatus) && error.httpStatus>=400 && error.httpStatus<=599
+        ? ' (HTTP '+error.httpStatus+')' : '';
+      say(failed+status);
+    }finally{busy=false;controls();}
   }
   async function setupDevice() {
     device=await keys.read();
@@ -133,23 +138,37 @@
   $('composer').addEventListener('submit',e=>{
     e.preventDefault();
     void doWork(async()=>{
-      if(!connected||pendingId)return;
+      if(!connected||!canWrite||pendingId)return;
       const message=$('message').value.trim();if(!message||message.length>3000)return;
       // Persist the request ID before the only paid-capable network action.
       const id=crypto.randomUUID();await api.pending('add',id);pendingId=id;controls();
       $('message').value='';
-      const result=await client.send(message,id);
+      let result;
+      try{result=await client.send(message,id);}
+      catch(error){
+        if(!error?.notSubmitted)throw error;
+        // Only delete the reservation we created, and only if the actual
+        // signed message request was never attempted. A legacy unresolved
+        // ID must survive even if the current token cannot send messages.
+        await api.pending('delete',id);pendingId=await api.pending('get')||null;
+        $('message').value=message;
+        if(error.httpStatus===403)canWrite=false;
+        say(error.httpStatus===403
+          ? 'Message not sent: write authorization was rejected. Refresh or sign in again. If this persists, check Auth0 write access.'
+          : 'Message not sent: could not prepare a secure request. Your text is still here.');
+        return;
+      }
       if(!terminal.has(result.status)){say('Request may still be running. Check message status.');return;}
       await api.pending('delete',id);pendingId=null;await refresh();
       say(result.status==='Completed'?'':'Archer reported: '+result.status+'. No automatic retry.');
     },'Message may have been received. Check message status; do not resend.');
   });
   $('receipt').addEventListener('click',()=>doWork(async()=>{
-    if(!connected||!pendingId)return;
+    if(!connected||!canWrite||!pendingId)return;
     const id=pendingId;const result=await client.receipt(id);$('receipt-status').textContent=result.status||'Unknown';
     if(terminal.has(result.status)){await api.pending('delete',id);pendingId=null;await refresh();say('Receipt: '+result.status);}
     else if(result.status==='Not found'){$('discard').hidden=false;$('receipt-status').textContent='No receipt yet. Wait and check again before clearing.';}
-  },'Receipt unavailable. No message was resent.'));
+  },'Receipt check failed. Request ID retained; no message was resent.'));
   $('discard').addEventListener('click',()=>doWork(async()=>{
     if(!pendingId||!confirm('Clear this unresolved receipt? The server may still process the original request. This does not resend or cancel it.'))return;
     await api.pending('delete',pendingId);pendingId=await api.pending('get')||null;$('discard').hidden=true;say('Receipt cleared. No message resent.');
