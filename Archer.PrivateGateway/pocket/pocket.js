@@ -21,6 +21,9 @@
     $('message').disabled=busy || !canWrite || !!pendingId;
     $('receipt').disabled=busy || !connected || !canWrite;
     $('write-help').hidden=!connected || canWrite;
+    // Local recovery never reissues a request. A read-only sign-in cannot
+    // inspect the write-scoped receipt, but may explicitly clear local status.
+    if(connected&&pendingId&&!canWrite&&!sending)$('discard').hidden=false;
     $('discard').disabled=busy;
   }
   function clearPrivate() {
@@ -228,12 +231,20 @@
   });
   $('receipt').addEventListener('click',()=>doWork(async()=>{
     if(!connected||!canWrite||!pendingId)return;
-    const id=pendingId;const result=await client.receipt(id);$('receipt-status').textContent=result.status||'Unknown';
+    const id=pendingId;
+    let result;
+    try{result=await client.receipt(id);}
+    catch(error){
+      $('receipt-status').textContent='Archer could not confirm this message. Check the conversation before clearing this status. No message was resent.';
+      $('discard').hidden=false;
+      throw error;
+    }
+    $('receipt-status').textContent=result.status||'Unknown';
     if(terminal.has(result.status)){await api.pending('delete',id);pendingId=null;await refresh();say('Receipt: '+result.status);}
     else if(result.status==='Not found'){$('discard').hidden=false;$('receipt-status').textContent='No receipt yet. Wait and check again before clearing.';}
   },'Receipt check failed. Request ID retained; no message was resent.'));
   $('discard').addEventListener('click',()=>doWork(async()=>{
-    if(!pendingId||!confirm('Clear this unresolved receipt? The server may still process the original request. This does not resend or cancel it.'))return;
+    if(!pendingId||!confirm('Clear the local message status? The original request may still finish. Check your conversation before sending the same message again. This does not resend or cancel it.'))return;
     await api.pending('delete',pendingId);pendingId=await api.pending('get')||null;$('discard').hidden=true;say('Receipt cleared. No message resent.');
   },'Unable to clear the receipt.'));
   // Read-only refresh while attending to work. Never retry a message or
