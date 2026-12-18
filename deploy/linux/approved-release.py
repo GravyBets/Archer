@@ -381,7 +381,12 @@ def recover(base, transaction, old, stop_fn=stop, start_fn=start):
 
 
 def install_verified(base, transaction, old, commit, check_fn=check_quiet, stop_fn=stop,
-                     start_fn=start, backup_fn=backup):
+                     start_fn=start, backup_fn=backup, target=None):
+    target = target or {kind: commit for kind in KINDS}
+    require(set(target) == set(KINDS) and all(valid_commit(v) for v in target.values()),
+            "Invalid approved target pair.")
+    require(all(source_id(transaction / kind) == target[kind] for kind in KINDS),
+            "Candidate source markers differ from the approved pair.")
     # A failed pre-stop check must not interrupt currently active work.
     check_fn()
     # File and directory durability precedes the first live mutation.
@@ -390,7 +395,7 @@ def install_verified(base, transaction, old, commit, check_fn=check_quiet, stop_
     fsync_dir(transaction)
     fsync_dir(base)
     pending = base / ".release-pending.json"
-    record(pending, {"commit": commit, "old": old})
+    record(pending, {"commit": commit, "old": old, "transaction": transaction.name})
     try:
         block_start(base)
         stop_fn()
@@ -400,7 +405,7 @@ def install_verified(base, transaction, old, commit, check_fn=check_quiet, stop_
             require(source_id(base / kind) == old[kind], "Installed code changed during preparation.")
             move(base / kind, transaction / ("previous-" + kind))
             move(transaction / kind, base / kind)
-        require(all(source_id(base / kind) == commit for kind in KINDS),
+        require(all(source_id(base / kind) == target[kind] for kind in KINDS),
                 "Candidate pair is incomplete.")
         allow_start(base)
         start_fn()
@@ -415,6 +420,50 @@ def install_verified(base, transaction, old, commit, check_fn=check_quiet, stop_
     pending.unlink()
     fsync_dir(base)
     print("Approved release installed. Previous core/gateway retained; AI remains paused.", flush=True)
+
+
+def retained_pair(base, current, expected):
+    require(valid_commit(current) and set(expected) == set(KINDS) and
+            all(valid_commit(v) for v in expected.values()),
+            "Exact retained source identities required.")
+    require(all(source_id(base / kind) == current for kind in KINDS),
+            "Both installed services must match the committed release.")
+    source = base / (".release-" + current)
+    protected(source, directory=True, private=True)
+    for kind in KINDS:
+        folder = source / ("previous-" + kind)
+        require(source_id(folder) == expected[kind], "Retained source marker differs from approval.")
+        # Only independently staged root-owned, regular published files.
+        # Refuse symlinks, hardlinks, sockets and writable trees.
+        for path in folder.rglob("*"):
+            protected(path, directory=stat.S_ISDIR(path.lstat().st_mode))
+    return source
+
+
+def prepare_rollback(base, current, expected):
+    source = retained_pair(base, current, expected)
+    transaction = base / (".release-rollback-" + current)
+    require(not transaction.exists() and not transaction.is_symlink(),
+            "This release already has a rollback transaction; review locally.")
+    with tempfile.TemporaryDirectory(prefix=".rollback-", dir=base) as candidate:
+        candidate = Path(candidate)
+        for kind in KINDS:
+            shutil.copytree(source / ("previous-" + kind), candidate / kind)
+        move(candidate, transaction)
+    return transaction
+
+
+def recovery_transaction(base, marker):
+    commit, old = marker.get("commit"), marker.get("old")
+    require(valid_commit(commit) and isinstance(old, dict) and set(old) == set(KINDS)
+            and all(valid_commit(v) for v in old.values()), "Invalid recovery record.")
+    # Older controller journals had no transaction field.
+    name = marker.get("transaction", ".release-" + commit)
+    require(name in (".release-" + commit, ".release-rollback-" + commit),
+            "Invalid recovery transaction path.")
+    transaction = base / name
+    protected(transaction, directory=True, private=True)
+    return transaction
 
 
 def verify_units(systemd=Path("/etc/systemd/system"), run_fn=run):
@@ -441,6 +490,9 @@ def main():
     for flag in ("build-run", "package-run", "artifact"):
         apply.add_argument("--" + flag, required=True, type=int)
     sub.add_parser("recover")
+    rollback = sub.add_parser("rollback")
+    for flag in ("current", "previous-core", "previous-gateway"):
+        rollback.add_argument("--" + flag, required=True)
     args = parser.parse_args()
     require(os.geteuid() == 0, "Owner root access required.")
     os.umask(0o077)
@@ -457,10 +509,7 @@ def main():
         if args.command == "recover":
             protected(pending, private=True)
             marker = json.loads(pending.read_text())
-            require(valid_commit(marker.get("commit")) and set(marker.get("old", {})) == set(KINDS)
-                    and all(valid_commit(v) for v in marker["old"].values()), "Invalid recovery record.")
-            transaction = BASE / (".release-" + marker["commit"])
-            protected(transaction, directory=True, private=True)
+            transaction = recovery_transaction(BASE, marker)
             require(input("Type RESTORE_PREVIOUS to recover previous code (not state): ") == "RESTORE_PREVIOUS",
                     "Recovery not approved.")
             recover(BASE, transaction, marker["old"])
@@ -468,6 +517,19 @@ def main():
             return
         require(not pending.exists() and not (BASE / START_BLOCK_NAME).exists(),
                 "Unfinished release transaction; run owner-approved recover first.")
+        if args.command == "rollback":
+            expected = {"core": args.previous_core, "gateway": args.previous_gateway}
+            retained_pair(BASE, args.current, expected)
+            check_quiet()
+            print("Review backward compatibility with the CURRENT state before proceeding.")
+            require(input("Type ROLLBACK " + args.current[:12] + ": ") == "ROLLBACK " + args.current[:12],
+                    "Rollback not approved.")
+            check_quiet()
+            transaction = prepare_rollback(BASE, args.current, expected)
+            install_verified(BASE, transaction, {kind: args.current for kind in KINDS},
+                             args.current, target=expected)
+            print("Approved previous code installed. State and spending ledger retained.")
+            return
         require(valid_commit(args.commit) and valid_digest(args.sha256) and valid_commit(args.previous_core)
                 and valid_commit(args.previous_gateway) and min(args.build_run, args.package_run, args.artifact) > 0,
                 "Exact release and installed identities required.")
