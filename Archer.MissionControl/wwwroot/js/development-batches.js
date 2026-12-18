@@ -123,10 +123,20 @@
       render();
     }));
   }
+  function ownerTitle(description) {
+    const text = String(description || 'Development assignment').trim();
+    const firstSentence = text.match(/^.*?[.!?](?=\s|$)/)?.[0] || text;
+    return firstSentence.length > 120 ? firstSentence.slice(0, 117) + '…' : firstSentence;
+  }
+  function objectiveDetails(description) {
+    const detail = disclosure('Full objective');
+    detail.append(element('p', description));
+    return detail;
+  }
   function batchCard(p, b, o, historical = false) {
     const label = phase(b, o);
     const card = element('article', ''); card.className = 'dev-assignment-card';
-    card.append(chip(label), element('h3', b.objective));
+    card.append(chip(label), element('h3', ownerTitle(b.objective)), objectiveDetails(b.objective));
     const done = b.tasks.filter(t => t.status === 'Verified').length;
     const progress = document.createElement('progress'); progress.max = Math.max(1, b.tasks.length); progress.value = done;
     progress.setAttribute('aria-label', 'Verified steps');
@@ -205,11 +215,11 @@
     el('developmentTechnicalStatus').textContent = p ? p.repository + ' · ' + p.technology + ' · ' + p.attemptsToday + '/' + p.dailyAttemptLimit +
       ' attempts in the last 24h · Credential variables: ' + p.credentialPrefix + '_READ_TOKEN and _WRITE_TOKEN' : 'No project registered.';
     status.textContent = p?.enabled ? 'Archer prepares and checks changes. You decide whether to release them.' : 'Open Project settings to configure access before assigning work.';
-    const objectives = el('projectObjectives'), memories = el('projectMemories'), history = el('developmentHistory'), overview = el('developmentOverview');
+    const objectives = el('projectObjectives'), recoveryList = el('projectRecovery'), memories = el('projectMemories'), history = el('developmentHistory'), overview = el('developmentOverview');
     const dependency = el('projectDependency'); const oldDep = dependency.value;
-    objectives.replaceChildren(); memories.replaceChildren(); history.replaceChildren(); overview.replaceChildren(); list.replaceChildren();
+    objectives.replaceChildren(); recoveryList.replaceChildren(); memories.replaceChildren(); history.replaceChildren(); overview.replaceChildren(); list.replaceChildren();
     dependency.replaceChildren(option('', 'None'));
-    if (!p) { list.append(element('p', 'No project selected. Open Project settings to add one.')); return; }
+    if (!p) { list.append(element('p', 'No project selected. Open Project settings to add one.')); objectives.append(element('p', 'Select a project to see saved assignments.')); return; }
     const projectBatches = batches.filter(b => b.projectId === p.id);
     // Only an identical, newer verified assignment can move an earlier failure into history.
     const supersededByVerified = o => p.objectives.slice(p.objectives.indexOf(o) + 1).some(next =>
@@ -238,7 +248,9 @@
       } else {
         const label = !ready && !o.acceptedAtUtc ? 'Waiting on dependency' : objectivePhase(o);
         const card = element('article',''); card.className = 'dev-assignment-card';
-        card.append(chip(label), element('h3', o.description));
+        const fullObjective = objectiveDetails(o.description);
+        fullObjective.open = label === 'Saved' || label === 'Waiting on dependency';
+        card.append(chip(label), element('h3', ownerTitle(o.description)), fullObjective);
         if (label === 'Needs attention') { attention++; card.append(element('p', 'Archer could not prepare the plan. Review the reason before trying again.')); const reason = disclosure('Why Archer stopped'); reason.append(element('p', o.planningDetail || 'Planning stopped.')); card.append(reason); }
         else if (['Planning','Queued'].includes(label)) { working++; card.append(element('p', 'Archer is preparing the assignment.')); }
         else if (!o.acceptedAtUtc) pending++;
@@ -255,10 +267,10 @@
       if (ready && !alreadyPlanned && !delegated && !o.continuous) {
         const recovery = disclosure('Manual planning: ' + o.description.slice(0,80));
         recovery.append(action('Create reviewed plan', () => {
-          selectedObjective = o.id; objective.value = o.description; objective.readOnly = true; objective.focus();
+          selectedObjective = o.id; objective.value = o.description; objective.readOnly = true; el('manualPlanDetails').open = true; objective.focus();
           status.textContent = 'Saved assignment selected. Create a plan for review.';
         }, !p.enabled));
-        objectives.append(recovery);
+        recoveryList.append(recovery);
       }
       if (related.length && delegated && o.continuous) {
         const c = element('div',''); c.className = 'dev-actions';
@@ -271,6 +283,8 @@
     for (const card of cards) list.append(card);
     if (!cards.length) list.append(element('p', 'No active assignments. Tell Archer what to accomplish above.'));
     if (!history.children.length) history.append(element('p', 'No past attempts.'));
+    if (!objectives.children.length) objectives.append(element('p', 'No saved assignments for this project.'));
+    if (!recoveryList.children.length) recoveryList.append(element('p', 'No assignments need manual planning.'));
     if ([...dependency.options].some(o => o.value === oldDep)) dependency.value = oldDep;
     for (const [label, value] of [['Working',working],['Ready for review',review],['Needs attention',attention],['Saved',pending],['Accepted',accepted]]) {
       const metric = element('div',''); metric.append(element('strong',String(value)),element('span',label)); overview.append(metric);
@@ -295,6 +309,7 @@
       picker.replaceChildren(...projects.map(p => option(p.id, p.name)));
       if (projects.some(p => p.id === selected)) picker.value = selected;
       render();
+      if (typeof renderDevelopmentPulse === 'function' && typeof appState !== 'undefined') renderDevelopmentPulse(appState.data);
     } catch (error) { status.textContent = 'Could not load project state: ' + error.message; }
     finally { refreshing = false; }
   }
@@ -302,7 +317,10 @@
     if (window.confirm('Register Archer as a protected project? This grants no credentials or automatic deployment.'))
       command('/api/self-development/register', { confirm: true });
   });
-  picker.addEventListener('change', () => { selectedObjective = null; objective.value = ''; objective.readOnly = false; render(); });
+  picker.addEventListener('change', () => {
+    selectedObjective = null; objective.value = ''; objective.readOnly = false; render();
+    if (typeof renderDevelopmentPulse === 'function' && typeof appState !== 'undefined') renderDevelopmentPulse(appState.data);
+  });
   el('projectRegistryForm').addEventListener('submit', event => {
     event.preventDefault();
     command('/api/projects', {

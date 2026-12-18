@@ -24,7 +24,7 @@ const elt = id => {
 const sandbox = { $, Date, Array, String, Number, appState:{projectReadiness:[]} };
 function $(id){return elt(id);}
 runInNewContext(source.slice(start,end) +
-  '\nthis.pulseApi = { latestDevelopmentPulse, developmentNeedsRefresh, renderDevelopmentPulse, renderMissionProgress, activeMissionProgress, trustedReviewUrl, paintWorkProgress, developmentSetupInstruction };',sandbox);
+  '\nthis.pulseApi = { latestDevelopmentPulse, developmentNeedsRefresh, renderDevelopmentPulse, renderMissionProgress, activeMissionProgress, trustedReviewUrl, paintWorkProgress, developmentSetupInstruction, ownerNextStep, renderOwnerNext };',sandbox);
 const {latestDevelopmentPulse:latest,developmentNeedsRefresh:needs,renderDevelopmentPulse:render,
   renderMissionProgress:renderMission, trustedReviewUrl:reviewUrl} = sandbox.pulseApi;
 
@@ -243,3 +243,52 @@ renderMission([]);
 assert.equal(elt('homeMissionPulse').hidden,true);
 
 console.log('PASS: live work meters reflect verified development/mission steps, show setup blockers and never expose an untrusted review link.');
+
+// Switching projects must never show (or preflight) the other project's draft.
+const geoId='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+const archerId='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+const geo={id:geoId,name:'GeoShift',repository:'GravyBets/GeoShift',objectives:[{id:'geo',description:'GeoShift task',planningState:'Delegated',createdAtUtc:'2026-11-22'}]};
+const archer={id:archerId,name:'Archer',repository:'GravyBets/Archer',objectives:[{id:'archer',description:'Archer task',planningState:'Planning',createdAtUtc:'2026-11-23'}]};
+sandbox.appState.projectReadiness=[{id:geoId,name:geo.name,repository:geo.repository,enabled:true},{id:archerId,name:archer.name,repository:archer.repository,enabled:true}];
+elt('managedProjectSelect').value=geoId;
+render({projects:[geo,archer],developmentBatches:[]});
+assert.equal(elt('homeDevelopmentLabel').textContent,'GeoShift');
+assert.match(elt('homeDevelopmentSourceVerify').textContent,/GeoShift/);
+assert.equal(elt('homeDevelopmentSource').dataset.repository,geo.repository);
+elt('managedProjectSelect').value=archerId;
+render({projects:[geo,archer],developmentBatches:[]});
+assert.equal(elt('homeDevelopmentLabel').textContent,'Archer');
+assert.equal(elt('homeDevelopmentSource').dataset.repository,archer.repository);
+archer.objectives=[];
+render({projects:[geo,archer],developmentBatches:[]});
+assert.equal(elt('homeDevelopmentStatus').textContent,'IDLE');
+assert.equal(elt('homeDevelopmentSource').hidden,false,'Verify source is available before any objective exists');
+console.log('PASS: selected project limits the visible pulse and source verification; no assignment required.');
+
+// Verify the home card reflects real work across projects, not a stale
+// selected project, and does not elevate an older duplicate failing attempt.
+const {ownerNextStep, renderOwnerNext}=sandbox.pulseApi;
+const reviewProject={id:'p-review',name:'GeoShift',objectives:[
+  {id:'failed',description:'Fix export',planningState:'Blocked',createdAtUtc:'2026-12-01'},
+  {id:'review',description:'Fix export',planningState:'Batch created',createdAtUtc:'2026-12-02'}]};
+const runningProject={id:'p-running',name:'Archer',objectives:[
+  {id:'working',description:'Improve inbox',planningState:'Planning',createdAtUtc:'2026-12-03'}]};
+const snapshot={projects:[reviewProject,runningProject],missions:[],developmentBatches:[
+  {projectId:'p-review',objectiveId:'review',armed:false,deliverableStatus:'Evidence checked',tasks:[{status:'Verified'}]}
+]};
+assert.equal(ownerNextStep(snapshot).title,'Work ready for review');
+assert.equal(ownerNextStep(snapshot).projectId,'p-review');
+renderOwnerNext(snapshot);
+assert.equal(elt('ownerNextButton').dataset.projectId,'p-review');
+assert.equal(elt('ownerNextButton').dataset.scrollTo,'developmentWork');
+reviewProject.objectives[1].acceptedAtUtc='2026-12-03';
+assert.equal(ownerNextStep(snapshot).title,'Archer is working');
+runningProject.objectives[0].planningState='Delegated';
+assert.equal(ownerNextStep(snapshot).title,'Work queued');
+runningProject.objectives[0].planningState='Not delegated';
+assert.equal(ownerNextStep(snapshot).title,'No active work shown');
+snapshot.missions=[{id:'m1',title:'Find real prospects',status:'Running',tasks:[{status:'Running'}]}];
+assert.equal(ownerNextStep(snapshot).missionId,'m1');
+snapshot.missions[0].status='Failed';snapshot.missions[0].tasks[0].status='Failed';
+assert.equal(ownerNextStep(snapshot).title,'Research needs attention');
+console.log('PASS: Conversation surfaces the most useful next action with exact project/mission navigation and truthful queued/active states.');

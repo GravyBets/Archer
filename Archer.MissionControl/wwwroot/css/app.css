@@ -657,64 +657,64 @@
 
 /* Owner-facing, read-only progress hint for conversation-assigned coding.
    This is deliberately not a control that can authorize or execute work. */
-.archer-home .archer-work-pulse{
+.view .archer-work-pulse{
   display:flex;align-items:center;gap:13px;min-height:62px;
   padding:10px 19px;background:#0c1b28;border-bottom:1px solid #233749;
   overflow:hidden;
 }
-.archer-home .archer-work-kicker{
+.view .archer-work-kicker{
   flex:0 0 auto;color:#7894a5;font-size:9px;font-weight:800;letter-spacing:1.3px;
 }
-.archer-home .archer-work-copy{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}
-.archer-home .archer-work-copy strong{
+.view .archer-work-copy{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}
+.view .archer-work-copy strong{
   font-size:12px;font-weight:690;color:#d3e5ee;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
-.archer-home .archer-work-copy span{
+.view .archer-work-copy span{
   font-size:11px;color:#829cae;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
-.archer-home .archer-work-status{
+.view .archer-work-status{
   flex:0 0 auto;max-width:175px;font-size:10px;font-weight:700;
   border:1px solid #345167;border-radius:7px;padding:5px 8px;
   color:#a9c3d0;background:#162838;white-space:nowrap;
 }
-.archer-home .archer-work-pulse[data-tone="active"] .archer-work-status,
-.archer-home .archer-work-pulse[data-tone="ready"] .archer-work-status{
+.view .archer-work-pulse[data-tone="active"] .archer-work-status,
+.view .archer-work-pulse[data-tone="ready"] .archer-work-status{
   color:#97e3d2;border-color:#317267;background:#12362f;
 }
-.archer-home .archer-work-pulse[data-tone="alert"] .archer-work-status{
+.view .archer-work-pulse[data-tone="alert"] .archer-work-status{
   color:#f3bf91;border-color:#855b3d;background:#38291e;
 }
-.archer-home .archer-work-pulse[data-tone="queued"] .archer-work-status{
+.view .archer-work-pulse[data-tone="queued"] .archer-work-status{
   color:#bdd6ee;border-color:#48667d;background:#1b3246;
 }
 @media(max-width:650px){
-  .archer-home .archer-work-pulse{flex-wrap:wrap;gap:5px 9px;padding:10px 13px}
-  .archer-home .archer-work-kicker{width:100%}
-  .archer-home .archer-work-copy{flex-basis:150px}
-  .archer-home .archer-work-status{font-size:9px;max-width:150px}
+  .view .archer-work-pulse{flex-wrap:wrap;gap:5px 9px;padding:10px 13px}
+  .view .archer-work-kicker{width:100%}
+  .view .archer-work-copy{flex-basis:150px}
+  .view .archer-work-status{font-size:9px;max-width:150px}
 }
 
 
 /* Live progress: only verified task counts produce a numerical meter.
    During planning the striped motion conveys activity, not invented percent. */
-.archer-home .archer-work-pulse[hidden],
-.archer-home .archer-work-progress[hidden],
-.archer-home .archer-work-setup[hidden],
-.archer-home .archer-work-review[hidden]{display:none!important}
-.archer-home .archer-work-pulse{flex-wrap:wrap}
-.archer-home .archer-work-progress{
+.view .archer-work-pulse[hidden],
+.view .archer-work-progress[hidden],
+.view .archer-work-setup[hidden],
+.view .archer-work-review[hidden]{display:none!important}
+.view .archer-work-pulse{flex-wrap:wrap}
+.view .archer-work-progress{
   flex:1 0 100%;min-width:0;display:flex;align-items:center;gap:12px;
   padding:0 0 2px;
 }
-.archer-home .archer-work-track{
+.view .archer-work-track{
   flex:1 1 auto;height:7px;min-width:55px;border-radius:100px;
   background:#223c4c;overflow:hidden;position:relative;
 }
-.archer-home .archer-work-bar{
+.view .archer-work-bar{
   height:100%;width:0%;border-radius:100px;transition:width .35s ease;
   background:linear-gradient(90deg,#36bfae,#82decb);
 }
-.archer-home .archer-work-progress[data-mode="indeterminate"] .archer-work-track::before{
+.view .archer-work-progress[data-mode="indeterminate"] .archer-work-track::before{
   content:"";position:absolute;inset:0;width:35%;
   background:linear-gradient(90deg,transparent,#6ed9d0 55%,transparent);
   animation:archer-progress-sweep 1.7s ease-in-out infinite;
@@ -723,85 +723,85 @@
   from{transform:translateX(-105%)}
   to{transform:translateX(330%)}
 }
-.archer-home .archer-work-count{
+.view .archer-work-count{
   flex:0 0 auto;font-size:10px;color:#a3c3d2;
   font-variant-numeric:tabular-nums;
 }
-.archer-home .archer-work-setup{
+.view .archer-work-setup{
   flex:1 0 100%;font-size:10px;line-height:1.5;color:#f0c18b;
 }
-.archer-home .archer-work-review{
+.view .archer-work-review{
   display:inline-block;color:#8be1d2;font-size:11px;font-weight:700;
   border-bottom:1px solid currentColor;text-decoration:none;
 }
-.archer-home .archer-work-review:hover{text-decoration:underline}
-.archer-home .archer-mission-pulse{
+.view .archer-work-review:hover{text-decoration:underline}
+.view .archer-mission-pulse{
   background:#101f2d;border-bottom:1px solid #233749;
 }
-.archer-home .archer-mission-pulse .archer-work-bar{
+.view .archer-mission-pulse .archer-work-bar{
   background:linear-gradient(90deg,#9c9de5,#acccf5);
 }
 @media(max-width:650px){
-  .archer-home .archer-work-progress{flex-wrap:wrap;gap:5px}
-  .archer-home .archer-work-track{flex-basis:100%}
-  .archer-home .archer-work-count{font-size:10px}
+  .view .archer-work-progress{flex-wrap:wrap;gap:5px}
+  .view .archer-work-track{flex-basis:100%}
+  .view .archer-work-count{font-size:10px}
 }
 @media(prefers-reduced-motion:reduce){
-  .archer-home .archer-work-progress[data-mode="indeterminate"] .archer-work-track::before{
+  .view .archer-work-progress[data-mode="indeterminate"] .archer-work-track::before{
     animation:none;width:35%;transform:translateX(75%);
   }
-  .archer-home .archer-work-bar{transition:none}
+  .view .archer-work-bar{transition:none}
 }
 
 
 /* Development setup remains collapsed until requested, preserving the
    centered orb / roomy chat composition. All details are read-only text. */
-.archer-home .archer-work-setup-details{margin-top:8px;max-width:100%}
-.archer-home .archer-work-setup-details summary{
+.view .archer-work-setup-details{margin-top:8px;max-width:100%}
+.view .archer-work-setup-details summary{
   color:#b7d9e9;cursor:pointer;font-size:11px;font-weight:700;
   width:max-content;max-width:100%;padding:4px 0;
 }
-.archer-home .archer-work-setup-details summary:hover{text-decoration:underline}
-.archer-home .archer-work-setup-list{
+.view .archer-work-setup-details summary:hover{text-decoration:underline}
+.view .archer-work-setup-list{
   white-space:pre-line;overflow-wrap:anywhere;line-height:1.65;
   font-size:11px;color:#d4e5ed;margin:8px 0 10px;
 }
-.archer-home .archer-work-setup-warning{
+.view .archer-work-setup-warning{
   color:#d1b28d;font-size:10px;line-height:1.55;margin:8px 0 10px;
 }
-.archer-home .archer-work-setup-refresh{
+.view .archer-work-setup-refresh{
   background:#172d3d;border:1px solid #45667a;color:#bbdce9;
   border-radius:8px;padding:7px 11px;font:inherit;font-size:11px;
   cursor:pointer;
 }
-.archer-home .archer-work-setup-refresh:disabled{opacity:.55;cursor:default}
-.archer-home .archer-work-setup-refresh:not(:disabled):hover{border-color:#76baac}
+.view .archer-work-setup-refresh:disabled{opacity:.55;cursor:default}
+.view .archer-work-setup-refresh:not(:disabled):hover{border-color:#76baac}
 
 
 /* Owner-triggered GitHub commit preflight. No polling or AI spending. */
-.archer-home .archer-work-source{
+.view .archer-work-source{
   display:flex;flex-wrap:wrap;align-items:center;gap:8px 13px;
   flex:1 0 100%;font-size:10px;color:#a9c5d2;overflow-wrap:anywhere;
 }
-.archer-home .archer-work-source[hidden]{display:none!important}
-.archer-home .archer-work-source button{
+.view .archer-work-source[hidden]{display:none!important}
+.view .archer-work-source button{
   background:#193340;border:1px solid #467c84;border-radius:8px;
   font:inherit;font-weight:700;color:#b6ebe2;padding:7px 10px;cursor:pointer;
 }
-.archer-home .archer-work-source button:disabled{opacity:.55;cursor:default}
-.archer-home .archer-work-source span{flex:1 1 240px;line-height:1.55}
+.view .archer-work-source button:disabled{opacity:.55;cursor:default}
+.view .archer-work-source span{flex:1 1 240px;line-height:1.55}
 
 
 /* Read-only owner review inbox; never interpreted as approval to run code. */
-.archer-home .archer-owner-feedback{display:flex;align-items:center;flex-wrap:wrap;
+.view .archer-owner-feedback{display:flex;align-items:center;flex-wrap:wrap;
   gap:8px 12px;flex:1 0 100%;color:#a4c1d1;font-size:11px;line-height:1.5}
-.archer-home .archer-owner-feedback[hidden],
-.archer-home .archer-owner-feedback p[hidden]{display:none!important}
-.archer-home .archer-owner-feedback button{
+.view .archer-owner-feedback[hidden],
+.view .archer-owner-feedback p[hidden]{display:none!important}
+.view .archer-owner-feedback button{
   border:1px solid #476b79;background:#162e3c;color:#b7e9e2;
   border-radius:7px;padding:7px 10px;font:inherit;font-weight:700;cursor:pointer}
-.archer-home .archer-owner-feedback button:disabled{opacity:.5;cursor:default}
-.archer-home .archer-owner-feedback p{
+.view .archer-owner-feedback button:disabled{opacity:.5;cursor:default}
+.view .archer-owner-feedback p{
   flex:1 0 100%;margin:1px 0 6px;padding:9px 11px;border:1px solid #34525e;
   border-radius:8px;background:#101f2b;color:#d4e2e9;
   white-space:pre-wrap;overflow-wrap:anywhere;max-height:250px;overflow-y:auto}
@@ -809,24 +809,24 @@
 
 /* A second, explicit owner action is required before spending on a
    review-driven revision; GitHub comments alone have no execution authority. */
-.archer-home .archer-owner-revision{display:flex;flex-direction:column;gap:9px;
+.view .archer-owner-revision{display:flex;flex-direction:column;gap:9px;
   flex:1 0 100%;padding:10px 12px;border:1px solid #406b74;border-radius:9px;
   background:#0e2730;color:#c5dbe0}
-.archer-home .archer-owner-revision[hidden]{display:none!important}
-.archer-home .archer-owner-revision label{display:flex;gap:8px;align-items:flex-start;
+.view .archer-owner-revision[hidden]{display:none!important}
+.view .archer-owner-revision label{display:flex;gap:8px;align-items:flex-start;
   font-size:11px;line-height:1.55;cursor:pointer}
-.archer-home .archer-owner-revision label input{accent-color:#41c3ac;margin-top:3px}
-.archer-home .archer-owner-revision button{align-self:flex-start;border-radius:8px;
+.view .archer-owner-revision label input{accent-color:#41c3ac;margin-top:3px}
+.view .archer-owner-revision button{align-self:flex-start;border-radius:8px;
   background:#37a99b;color:#041d20;padding:9px 13px;border:0;
   font:inherit;font-weight:750;cursor:pointer}
-.archer-home .archer-owner-revision button:disabled{opacity:.5;cursor:default}
-.archer-home .archer-owner-revision span{font-size:10px;color:#aac1c8}
+.view .archer-owner-revision button:disabled{opacity:.5;cursor:default}
+.view .archer-owner-revision span{font-size:10px;color:#aac1c8}
 
 
 /* Explicit owner-deliverable evidence, separate from exact-head CI results. */
-.archer-home .archer-work-audit{
+.view .archer-work-audit{
   flex:1 0 100%;display:block;font-size:11px;line-height:1.55;
   color:#a8c7d0;overflow-wrap:anywhere;
 }
-.archer-home .archer-work-audit[hidden]{display:none!important}
-.archer-home .archer-work-pulse[data-tone="alert"] .archer-work-audit{color:#e2bd91}
+.view .archer-work-audit[hidden]{display:none!important}
+.view .archer-work-pulse[data-tone="alert"] .archer-work-audit{color:#e2bd91}
