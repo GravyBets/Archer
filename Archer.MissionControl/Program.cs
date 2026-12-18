@@ -1036,10 +1036,25 @@ app.MapPost("/api/chat", async Task<IResult> (HttpContext context, ChatRequest r
 // narrow, separately keyed contract, never /api/state or admin operations.
 app.MapGet("/api/companion/health", (HttpContext context) =>
     CompanionBridge.Authorized(context) ? Results.Ok(new { status = "ok" }) : Results.NotFound());
-app.MapGet("/api/companion/overview", async Task<IResult> (HttpContext context, JsonFileStore store, CancellationToken ct) =>
+app.MapGet("/api/companion/overview", async Task<IResult> (HttpContext context, JsonFileStore store, ApiUsageLedger ledger, CancellationToken ct) =>
 {
     if (!CompanionBridge.Authorized(context)) return Results.StatusCode(403);
-    return Results.Ok(await store.ReadAsync(CompanionBridge.Overview, ct));
+    var now = DateTimeOffset.UtcNow;
+    var costs = await TodayCosts(ledger, now, ct);
+    return Results.Ok(await store.ReadAsync(s => CompanionBridge.Overview(s,
+        OwnerToday.Build(s, now, costs?.EstimatedCostLast24HoursUsd, costs?.UnpricedRequestsLast24Hours)), ct));
+});
+// Desktop-only read snapshot. The private gateway forwards its authenticated
+// overview, never this separate desktop path.
+app.MapGet("/api/today", async Task<IResult> (HttpContext context, JsonFileStore store, ApiUsageLedger ledger, CancellationToken ct) =>
+{
+    if (context.Connection.RemoteIpAddress is not { } peer || !System.Net.IPAddress.IsLoopback(peer) ||
+        context.Request.Headers.ContainsKey("Forwarded") || context.Request.Headers.ContainsKey("X-Forwarded-For"))
+        return Results.StatusCode(403);
+    var now = DateTimeOffset.UtcNow;
+    var costs = await TodayCosts(ledger, now, ct);
+    return Results.Ok(await store.ReadAsync(s => OwnerToday.Build(s, now,
+        costs?.EstimatedCostLast24HoursUsd, costs?.UnpricedRequestsLast24Hours), ct));
 });
 app.MapPost("/api/companion/review", async Task<IResult> (HttpContext context, CompanionBridge.ReviewRequest request,
     JsonFileStore store, ProjectCiVerifier ci, CancellationToken ct) =>
@@ -1399,6 +1414,20 @@ app.MapPost("/api/projects/{id:guid}/objectives/{objectiveId:guid}/accept", asyn
     }, ct);
     return saved ? Results.Ok(new { message = "Objective accepted; dependent objectives may now be planned." }) : Results.Conflict();
 });
+app.MapPost("/api/projects/{id:guid}/queue-saved", async Task<IResult> (
+    HttpContext context, Guid id, QueueObjectivesRequest request, JsonFileStore store, ProjectDevelopmentWorker worker, CancellationToken ct) =>
+{
+    if (!LocalDevelopmentRequest(context) || !request.Confirm) return Results.StatusCode(403);
+    if (request.ObjectiveIds is not { Length: >= 1 and <= 3 }) return Results.BadRequest();
+    var saved = await store.UpdateAsync(s =>
+    {
+        var p = s.Projects.SingleOrDefault(p => p.Id == id);
+        return p is not null && worker.CanArm(p) &&
+            ProjectPolicy.QueueSavedObjectives(s, p, request.ObjectiveIds, request.ResumeAfterRestart, DateTimeOffset.UtcNow);
+    }, ct);
+    return saved ? Results.Ok(new { message = "Saved objectives queued for 24 hours. Each has one planning call and at most two coding attempts; all existing limits apply." }) :
+        Results.Conflict(new { error = "Queue not changed. Review selected saved assignments, setup and existing authorizations." });
+});
 app.MapPost("/api/projects/{id:guid}/objectives/{objectiveId:guid}/delegate", async Task<IResult> (
     HttpContext context, Guid id, Guid objectiveId, DelegateObjectiveRequest request,
     JsonFileStore store, ProjectDevelopmentWorker worker, CancellationToken ct) =>
@@ -1693,6 +1722,13 @@ static IResult MissingApiKey() => Results.BadRequest(new
 {
     error = "No API key configured. Set OPENAI_API_KEY in your Windows user environment and restart Archer."
 });
+
+static async Task<ApiUsageLedger.BriefingUsage?> TodayCosts(ApiUsageLedger ledger, DateTimeOffset now, CancellationToken ct)
+{
+    try { return await ledger.BriefingTotalsAsync(now, ct); }
+    catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+    catch (Exception) { return null; } // Unknown is not a fabricated zero; preserve companion access.
+}
 
 static void Log(ArcherState state, Guid? missionId, string message, string level = "Info")
 {
