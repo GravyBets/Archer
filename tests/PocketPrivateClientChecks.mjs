@@ -63,21 +63,22 @@ console.log('PASS: Browser device raw P-256 fingerprint, exact signed route/body
 // DOM and synthetic connection. No device, token or message leaves this test.
 const appCode=readFileSync(new URL('../Archer.PrivateGateway/pocket/pocket.js',import.meta.url),'utf8');
 const html=readFileSync(new URL('../Archer.PrivateGateway/pocket/index.html',import.meta.url),'utf8');
-async function uiHarness({saved=null,write=true,sendFailure,receiptFailure}={}){
-  let stored=saved, sends=0, receipts=0, allowWrite=write, blockedSend=sendFailure;
+async function uiHarness({saved=null,write=true,sendFailure,receiptFailure,assignments=[]}={}){
+  let stored=saved, sends=0, receipts=0, reads=0, allowWrite=write, blockedSend=sendFailure; const intervals=[];
   const elements=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],element()]));
-  function element(){return {textContent:'',value:'',hidden:true,disabled:false,handlers:{},
-    addEventListener(name,fn){this.handlers[name]=fn;},replaceChildren(){this.textContent='';},append(){},setAttribute(){}};}
-  const view=()=>({conversation:[],assignments:[],research:[],alerts:[],canWrite:allowWrite});
+  function element(tag='div'){return {tag,textContent:'',value:'',hidden:true,disabled:false,handlers:{},children:[],dataset:{},
+    addEventListener(name,fn){this.handlers[name]=fn;},replaceChildren(){this.textContent='';this.children=[];},append(node){this.children.push(node);},setAttribute(){}};}
+  const buttons=['chat','work','inbox'].map(tab=>Object.assign(element('button'),{dataset:{tab}}));
+  const view=()=>({conversation:[],assignments,research:[],alerts:[],canWrite:allowWrite});
   const privateApi={json:async()=>({domain:'fixture.auth0.com',clientId:'fixture_client_id',audience:'https://archer.example/api/dev',enrollmentOnly:false}),
     fingerprint:async()=> 'A'.repeat(64),
-    create:()=>({overview:async()=>view(),send:async()=>{sends++;if(blockedSend)throw blockedSend;return {status:'Completed'};},
+    create:()=>({overview:async()=>{reads++;return view();},send:async()=>{sends++;if(blockedSend)throw blockedSend;return {status:'Completed'};},
       receipt:async()=>{receipts++;if(receiptFailure)throw receiptFailure;return {status:'Not found'};}}),
     pending:async(method,id)=>{if(method==='get')return stored;if(method==='add'){assert.equal(stored,null);stored=id;}if(method==='delete'&&stored===id)stored=null;}
   };
-  const sandbox={crypto,URLSearchParams,document:{getElementById:id=>elements.get(id),createElement:element,querySelectorAll:()=>[]},
+  const sandbox={crypto,URLSearchParams,document:{getElementById:id=>elements.get(id),createElement:element,querySelectorAll:q=>q==='nav button'?buttons:[],addEventListener(){},hidden:false},
     isSecureContext:true,location:{protocol:'https:',hostname:'archer.fixture.ts.net',port:'',origin:'https://archer.fixture.ts.net',search:''},
-    history:{replaceState(){}},fetch:async()=>({}),addEventListener(){},confirm:()=>true,
+    history:{replaceState(){}},fetch:async()=>({}),addEventListener(){},setInterval:fn=>intervals.push(fn),confirm:()=>true,
     ArcherPocketDeviceKeys:{read:async()=>pair},ArcherPrivatePocket:privateApi,
     auth0:{createAuth0Client:async()=>({isAuthenticated:async()=>true,getTokenSilently:async()=> 'fixture'})}};
   vm.createContext(sandbox);vm.runInContext(appCode,sandbox);
@@ -86,7 +87,7 @@ async function uiHarness({saved=null,write=true,sendFailure,receiptFailure}={}){
   await settle();assert.equal(el('workspace').hidden,false);
   async function click(id,event='click'){el(id).handlers[event]({preventDefault(){}});await settle();}
   return {el,click,counts:()=>({stored,sends,receipts}),write:value=>{allowWrite=value;},
-    sendFailure:value=>{blockedSend=value;}};
+    sendFailure:value=>{blockedSend=value;},reads:()=>reads,refreshTick:async()=>{intervals[0]();await settle();},tab:async(name)=>{buttons.find(b=>b.dataset.tab===name).handlers.click();await settle();}};
 }
 const unsubmitted=Object.assign(new Error('denied'),{notSubmitted:true,httpStatus:403});
 const ui=await uiHarness({sendFailure:unsubmitted});
@@ -119,3 +120,28 @@ assert.equal(uncertain.counts().stored,opaque);
 assert.equal(uncertain.counts().sends,1);
 assert.match(uncertain.el('notice').textContent,/HTTP 403/);
 console.log('PASS: Read-only status, unsent draft recovery, legacy pending receipt preservation, uncertain response retained and no automatic resend');
+
+const work=await uiHarness({saved:id,assignments:[
+  {project:'Archer',title:'Improve a completed feature',status:'accepted'},
+  {project:'GeoShift',title:'Inspect invalid coordinates.',status:'working',totalTasks:2,verifiedTasks:1},
+  {project:'GeoShift',title:'Clarify the export. This full detailed objective must remain available.',status:'ready for review',
+   reviewUrl:'https://github.com/GravyBets/GeoShift/pull/9',totalTasks:1,verifiedTasks:1}
+]});
+assert.equal(work.el('work-summary').textContent,'1 to review · 1 in progress or queued');
+assert.equal(work.el('work-count').textContent,'1');
+const groups=work.el('assignments').children;
+assert.equal(groups[0].textContent,'Review and decisions');
+assert.equal(groups[1].children.find(x=>x.tag==='h3').textContent,'Clarify the export.');
+assert.equal(groups[1].children.find(x=>x.tag==='a').href,'https://github.com/GravyBets/GeoShift/pull/9');
+assert.equal(groups[1].children.find(x=>x.tag==='details').children[1].textContent,'Clarify the export. This full detailed objective must remain available.');
+assert.equal(groups[2].textContent,'In progress');
+assert.equal(groups.at(-1).tag,'details');
+const beforeRead=work.reads();
+await work.refreshTick();assert.equal(work.reads(),beforeRead,'no chat polling');
+await work.tab('work');await work.refreshTick();assert(work.reads()>beforeRead);
+assert.equal(work.el('assignments').children,groups,'unchanged work does not rebuild details');
+assert.deepEqual(work.counts(),{stored:id,sends:0,receipts:0});
+await work.click('receipt');assert.equal(work.el('discard').hidden,false);
+await work.refreshTick();assert.equal(work.el('discard').hidden,false,'refresh preserves resolved check controls');
+assert.equal(work.counts().sends,0);
+console.log('PASS: Prioritized work cards, concise titles with original objective, stable read-only refresh and no paid/receipt retries');
