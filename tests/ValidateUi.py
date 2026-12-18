@@ -42,7 +42,7 @@ page = Inventory()
 page.feed(HTML)
 assert len(page.ids) == len(set(page.ids)), "Duplicate HTML element IDs detected"
 
-expected_views = {"archer", "dashboard", "missions", "developer", "social", "settings", "operations", "inbox", "attention", "activity"}
+expected_views = {"today", "archer", "dashboard", "missions", "developer", "social", "settings", "operations", "inbox", "attention", "activity"}
 assert expected_views == set(page.views), f"Unexpected navigation: {page.views}"
 for view in expected_views:
     assert f"{view}View" in page.ids, f"Missing {view} view"
@@ -391,7 +391,14 @@ print("PASS: owner navigation, visible assignments, budget placement and read-on
 
 nav=HTML.split('<nav class="nav"',1)[1].split('</nav>',1)[0]
 primary=nav.split('<details class="nav-more"',1)[0]
-assert re.findall(r'data-view="([^"]+)"',primary)==['archer','developer','inbox','dashboard','settings']
+assert re.findall(r'data-view="([^"]+)"',primary)==['today','archer','developer','inbox','dashboard','settings']
 assert 'data-go-view="missions">Research</button>' in HTML and 'data-go-view="developer">Development</button>' in HTML
 assert 'ownerNextButton' in page.ids and 'renderOwnerNext(appState.data)' in JS
-print("PASS: Five primary destinations, reachable advanced tools and next-action shortcut")
+print("PASS: Six primary destinations, reachable advanced tools and next-action shortcut")
+
+
+assert all(x in page.ids for x in ("todayView","todayContent","todayAction","todayDecisions","todayActive","todayBacklog"))
+assert "api('/api/today')" in JS and "function renderToday(d)" in JS
+assert 'app.MapGet("/api/today"' in SERVER and 'app.MapPost("/api/today"' not in SERVER
+assert "todayLoading" in JS and "45000" in JS
+print("PASS: Owner Today overview is read only and preserves ordinary conversation navigation")
