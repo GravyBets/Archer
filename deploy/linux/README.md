@@ -202,3 +202,134 @@ and accounts; replacement/re-enrollment requires a reviewed stopped-service
 reconfiguration. The browser mode and native mode cannot run simultaneously
 in this gateway. Review the two root-only before-pocket config backups for
 rollback; never revert the usage/state ledger as a way to reset limits.
+
+## Owner-approved update and self-development pilot
+
+These **optional** tools are not invoked by staging, CI, Archer, the phone or a
+timer. No new spend authority, sudo privilege, public port, service definition,
+or repository bypass is granted. Install only after review and the independent
+tests; the first actual server deployment still requires owner acceptance.
+
+### Stage A: isolated inbox-only self-development
+
+Review `ARCHER_SELF_DEVELOPMENT.md`. In Development, register the protected
+Archer project if it is not already registered; validate the fixed build profile
+and set a conservative daily coding attempt limit (e.g. two). Confirm private
+Archer main branch protection (no agent bypass; required pull request checks),
+and use two distinct, Archer-only fine-grained PATs. Read token: Contents Read,
+Pull requests Read, Actions Read; write token: Contents Read and write and
+Pull requests Read and write, Actions Read if needed by the existing engine.
+Do not grant workflow write, administration, or release-controller access.
+A Contents-write credential may be able to merge if GitHub rules permit; a
+token owned by the same account is not a distinct security principal. Verify
+that protected main cannot be updated or merged by the worker's principal
+(for enforceable separation, use a dedicated agent identity/app and owner-only
+merge rules). If this cannot be independently established, leave the pilot
+disabled. Review actual permissions and rules, not token names. Never copy the API or GitHub keys into a prompt.
+
+Pause paid AI in Business Dashboard, pause/cancel all recurring authorizations,
+and check no request/receipt is pending. Create and independently verify an
+encrypted, off-server backup of state. From the reviewed package, stop both
+services only when idle, then run:
+
+```bash
+sudo systemctl stop archer-private-gateway.service archer-core.service
+sudo python3 setup/enable-self-development.py
+# Follow the local private credential prompts; explicit ENABLE_INBOX_PILOT.
+sudo systemctl start archer-core.service
+sudo systemctl start archer-private-gateway.service
+sudo bash setup/preflight.sh --live
+```
+
+If the helper rejects the existing project/configuration, don't loosen the
+policy or edit state manually. Investigate the protected profile and restart
+the known-good services; the helper doesn't restart them. The unchanged
+original config is preserved in root-only `core.env.before-self-pilot` when
+activation succeeds. Only the existing JavaScript inbox module is opted in.
+There is no permission to modify core, secrets, CI, tests, updater or installer.
+Other project permissions and the existing AI cap remain unchanged. Keep paid
+AI paused until the owner reviews the result. For a first bounded objective,
+ask Archer to improve an inbox empty-state message; review the exact diff and
+CI before approving or merging. UI JavaScript can access the local owner UI,
+so a path allowlist is not a sandbox or a substitute for human code review.
+
+### Stage B: release controller (direct download, no artifact transfer per update)
+
+One-time setup: from an **independently reviewed and hash-verified** package,
+install the controller and its read-only state-parser dependency under a
+root-owned directory independent of the running application. Never install
+this tool from an unapproved self-development draft. Keep an independent
+copy of the reviewed controller and the existing service templates.
+
+```bash
+sudo install -d -m 0700 -o root -g root /usr/local/lib/archer-release
+sudo install -m 0700 -o root -g root setup/approved-release.py /usr/local/lib/archer-release/
+sudo install -m 0600 -o root -g root setup/geoshift-activation-readiness.py /usr/local/lib/archer-release/
+```
+
+Create a **third**, separate fine-grained GitHub token for GravyBets/Archer,
+Actions read only (and GitHub's implicit metadata read). No Contents write,
+pull request write, workflow write, admin or deploy access. Store it only in
+`/etc/archer/release-read-token` (root:root 0600) using a hidden local prompt.
+Never put it in core.env or gateway.env, GitHub, chat, or command arguments.
+The controller reads it solely for GitHub API metadata and the download
+redirect. No API bearer is forwarded to the signed artifact URL.
+
+For each release, review the complete merged main diff and state backward
+compatibility. Reject schema migrations or incompatible changes for this pilot.
+Find the exact successful **push** Archer Build run, trusted packaging run,
+artifact ID and SHA256 digest in GitHub. Record the actual installed core and
+gateway source IDs separately (currently may differ). Never use latest,
+a draft branch, an unreviewed commit, or the agent's proposed approval.
+Confirm no pending receipts or work, pause paid AI, and retain a current
+independent encrypted backup. Then a root owner runs this one command with
+the exact values substituted (the controller prompts for explicit approval
+after retrieving and verifying the package):
+
+```bash
+sudo python3 /usr/local/lib/archer-release/approved-release.py apply \
+  --commit APPROVED_MAIN_SHA --sha256 APPROVED_ARTIFACT_ZIP_SHA256 \
+  --build-run BUILD_RUN_ID --package-run PACKAGING_RUN_ID --artifact ARTIFACT_ID \
+  --previous-core INSTALLED_CORE_SHA --previous-gateway INSTALLED_GATEWAY_SHA
+```
+
+Downloads go directly to the server, not through Windows. The controller
+checks the repository, workflow identity, build event, exact source commit,
+artifact metadata/digest, outer ZIP, inner TAR digest and safe bounded archive
+members. It never executes candidate setup files or replaces service units,
+configs, credentials, network settings, provider budgets, state or usage
+ledgers. It checks quiet state before/after stopping the two services and
+requires paid AI paused. It takes a fresh local encrypted restic snapshot
+and verifies a separate restore byte-for-byte, then replaces the two published
+directories while both services are stopped. It starts core then gateway and
+checks health and exact loopback listeners. Previous code remains under
+`/opt/archer/.release-<commit>/previous-*`. A normal failed backup/install/health
+check attempts to restore previous code and restart both services; **never**
+restore prior usage/state automatically, since that could lose spending records
+or customer data. Check phone data and two-way messaging, desktop UI, CI,
+service health and the actual bill before unpausing AI. Core health is not
+a functional acceptance test.
+
+Important limits: this is a first owner-operated release pilot, not an automatic
+merge, unattended deployment, signed release attestation, remote update API,
+or power-failure-atomic multi-directory switch. A root-controlled transaction
+marker remains after incomplete recovery, abrupt kill or power loss.
+Do not enable paid AI or begin another release until resolved. If interruption
+occurs before commit, use:
+
+```bash
+sudo python3 /usr/local/lib/archer-release/approved-release.py recover
+```
+
+Type RESTORE_PREVIOUS to restore the recorded previous **code only**. This
+does not serve as the rollback command for a successfully committed release;
+retain its previous directories and request a separate reviewed rollback if
+functional acceptance fails later. If recovery itself fails, it retains the
+marker and backups for manual diagnosis. Never delete the marker to bypass an
+incomplete transaction. Do not run root setup from the candidate.
+
+Local backup snapshots are not an off-server disaster recovery solution; keep
+independently verified encrypted copies and the recovery password separately.
+Artifact expiration, outdated credentials, provider schema changes, missing
+state, incompatible unit configuration or active spend may stop the update.
+No real server or live provider was used by the synthetic release tests.
