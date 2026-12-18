@@ -9,10 +9,13 @@ namespace Archer.PrivateGateway;
 /// </summary>
 internal static class GatewayScopes
 {
+    internal static bool CanAcceptReview(ClaimsPrincipal? user, bool enabled) => enabled &&
+        Allows(user, "conversation:read") && Allows(user, "conversation:write") && Allows(user, "review:accept");
+
     internal static bool Allows(ClaimsPrincipal? user, string required)
     {
         if (user?.Identity?.IsAuthenticated != true ||
-            required is not ("conversation:read" or "conversation:write"))
+            required is not ("conversation:read" or "conversation:write" or "review:accept"))
             return false;
         return user.Claims
             .Where(c => c.Type is "scope" or "scp")
@@ -20,3 +23,4 @@ internal static class GatewayScopes
             .Contains(required, StringComparer.Ordinal);
     }
 }
+
