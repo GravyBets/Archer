@@ -1,7 +1,7 @@
 'use strict';
 
 const $ = (id) => document.getElementById(id);
-const appState = { data: { missions: [], activity: [], conversation: [] }, projectReadiness: [], selectedMissionId: null, busy: false, configured: false };
+const appState = { data: { missions: [], activity: [], conversation: [] }, projectReadiness: [], selectedMissionId: null, busy: false, configured: false, routing: null };
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -43,6 +43,7 @@ async function refresh() {
   appState.projectReadiness = Array.isArray(projectReadiness) ? projectReadiness : [];
   appState.data = data;
   appState.configured = config.configured;
+  appState.routing = config.routing;
   $('statApi').textContent = config.configured ? 'KEY SET' : 'NO KEY';
   $('statApi').className = 'connection-state ' + (config.configured ? 'online' : 'offline');
   $('modelLabel').textContent = config.configured ? (config.routing?.mode === 'adaptive' ? 'Adaptive model routing' : config.model) : 'API key needed';
@@ -170,7 +171,7 @@ function renderMissionProgress(missions) {
     : 'Planning mission · steps not yet known';
 }
 
-function latestDevelopmentPulse(data) {
+function developmentPulseEntries(data) {
   const projects = Array.isArray(data?.projects) ? data.projects : [];
   const batches = Array.isArray(data?.developmentBatches) ? data.developmentBatches : [];
   const entries = projects.flatMap(project =>
@@ -212,7 +213,7 @@ function latestDevelopmentPulse(data) {
         status = 'Project paused'; tone = 'idle';
       }
       return {
-        project: String(project.name || 'Project'),
+        project: String(project.name || 'Project'), projectId: project.id,
         description: String(objective.description || ''),
         status, tone, accepted: Boolean(objective.acceptedAtUtc),
         created: Date.parse(objective.createdAtUtc || '') || 0,
@@ -232,7 +233,50 @@ function latestDevelopmentPulse(data) {
   // Actual in-flight development outranks newer but inactive requests.
   entries.sort((a,b) => Number(b.tone === 'active') - Number(a.tone === 'active') ||
     Number(a.accepted) - Number(b.accepted) || b.created - a.created);
-  return entries[0] || null;
+  return entries;
+}
+function latestDevelopmentPulse(data) {
+  return developmentPulseEntries(data)[0] || null;
+}
+// One useful, read-only next step. Ignore historical duplicate failures only
+// when a newer identical objective for the same project has verified evidence.
+function ownerNextStep(data) {
+  const entries = developmentPulseEntries(data);
+  const recent = entries.filter(e => !(e.tone === 'alert' && entries.some(other =>
+    other.projectId === e.projectId && other.description === e.description &&
+    other.created > e.created && other.auditStatus === 'Evidence checked' &&
+    (other.tone === 'ready' || other.tone === 'done'))));
+  const draft = recent.find(e => e.tone === 'ready');
+  if (draft) return {title: 'Work ready for review', detail: draft.project + ' · ' + draft.status,
+    button: 'Review work', view:'developer', projectId:draft.projectId, target:'developmentWork'};
+  const blocked = recent.find(e => e.tone === 'alert');
+  if (blocked) return {title: 'An assignment needs attention', detail: blocked.project + ' · ' + blocked.status,
+    button:'See issue', view:'developer', projectId:blocked.projectId, target:'developmentWork'};
+  const failed = (data.missions || []).find(m => (m.tasks || []).some(t => t.status === 'Failed'));
+  if (failed) return {title:'Research needs attention',detail:failed.title || 'A research step failed.',
+    button:'See issue',view:'missions',missionId:failed.id,target:'missionDetail'};
+  const active = recent.find(e => e.tone === 'active' || (e.tone === 'queued' && e.status !== 'Awaiting authorization'));
+  if (active) return {title:active.tone === 'active' ? 'Archer is working' : 'Work queued',detail:active.project + ' · ' + active.status,
+    button:'Check progress',view:'developer',projectId:active.projectId,target:'developmentWork'};
+  const mission = activeMissionProgress(data.missions);
+  if (mission) return {title:mission.status === 'Running' || (mission.tasks || []).some(t => t.status === 'Running') ? 'Research in progress' : 'Research queued',detail:mission.title || 'Active mission',
+    button:'Check progress',view:'missions',missionId:mission.id,target:'missionDetail'};
+  const approval = recent.find(e => e.status === 'Awaiting authorization');
+  if (approval) return {title:'Work awaiting approval',detail:approval.project + ' · No execution authorized.',
+    button:'Review assignment',view:'developer',projectId:approval.projectId,target:'developmentWork'};
+  return {title:'No active work shown',detail:'Give Archer a direction in the conversation or create an assignment.',
+    button:'View work',view:'developer',target:'projectObjectiveText'};
+}
+function renderOwnerNext(data) {
+  const next = ownerNextStep(data);
+  $('ownerNextTitle').textContent = next.title;
+  $('ownerNextDetail').textContent = next.detail;
+  const button = $('ownerNextButton');
+  button.textContent = next.button;
+  button.dataset.goView = next.view;
+  button.dataset.scrollTo = next.target;
+  button.dataset.projectId = next.projectId || '';
+  button.dataset.missionId = next.missionId || '';
 }
 function developmentNeedsRefresh(data) {
   const projects = Array.isArray(data?.projects) ? data.projects : [];
@@ -267,8 +311,19 @@ function developmentSetupInstruction(missing, project) {
   return help[missing] || missing + ' (check the registered project and Archer configuration).';
 }
 
+function selectedDevelopmentPulse(data) {
+  const selected = $('managedProjectSelect')?.value;
+  return selected ? latestDevelopmentPulse({ ...data,
+    projects: (data.projects || []).filter(p => p.id === selected)
+  }) : latestDevelopmentPulse(data);
+}
+function selectedProjectReadiness(pulse) {
+  const selected = $('managedProjectSelect')?.value;
+  return selected ? appState.projectReadiness.find(p => p.id === selected)
+    : appState.projectReadiness.find(p => p.repository === pulse?.repository);
+}
 function renderDevelopmentPulse(data) {
-  const pulse = latestDevelopmentPulse(data);
+  const pulse = selectedDevelopmentPulse(data);
   const root = $('homeDevelopmentPulse');
   root.dataset.tone = pulse?.tone || 'idle';
   $('homeDevelopmentLabel').textContent = pulse?.project || 'No development assignments';
@@ -305,18 +360,19 @@ function renderDevelopmentPulse(data) {
     $('homeOwnerFeedbackBody').hidden = true;
     $('homeOwnerFeedbackBody').textContent = '';
   }
-  const readiness = appState.projectReadiness.find(p => p.repository === pulse?.repository);
+  const readiness = selectedProjectReadiness(pulse);
   const remote = $('homeDevelopmentSource');
-  remote.hidden = !readiness || !pulse || !/^[0-9a-fA-F-]{36}$/.test(readiness.id || '');
-  if (remote.dataset.repository !== (pulse?.repository || '')) {
-    remote.dataset.repository = pulse?.repository || '';
+  remote.hidden = !readiness || !/^[0-9a-fA-F-]{36}$/.test(readiness.id || '');
+  $('homeDevelopmentSourceVerify').textContent = readiness ? 'Verify GitHub source · ' + readiness.name : 'Verify GitHub source';
+  if (remote.dataset.repository !== (readiness?.repository || '')) {
+    remote.dataset.repository = readiness?.repository || '';
     $('homeDevelopmentSourceStatus').textContent =
       'Source not checked. Compare the verified commit with your local checkout before starting coding.';
   }
   const guidance = $('homeDevelopmentSetup');
   const missing = Array.isArray(readiness?.setup?.missing) ? readiness.setup.missing : [];
-  const needsSetup = Boolean(readiness && !readiness.enabled && missing.length && pulse &&
-    pulse.tone !== 'active' && pulse.tone !== 'ready' && pulse.tone !== 'done');
+  const needsSetup = Boolean(readiness && !readiness.enabled && missing.length &&
+    pulse?.tone !== 'active' && pulse?.tone !== 'ready' && pulse?.tone !== 'done');
   guidance.hidden = !needsSetup;
   if (needsSetup) {
     $('homeDevelopmentSetupText').textContent = 'Not running: ' + missing.slice(0, 2).join(' · ') +
@@ -336,6 +392,7 @@ function render() {
   $('archerView').dataset.layout = appState.data.homeLayout === 'split'
     ? 'split' : 'centered';
   renderDevelopmentPulse(appState.data);
+  renderOwnerNext(appState.data);
   renderMissionProgress(missions);
   window.ArcherBusinessWorkspace?.render(appState.data);
   $('statMissions').textContent = missions.length;
@@ -387,7 +444,7 @@ function renderDetail(m) {
     } else if (pending && m.status !== 'Running' && m.status !== 'Archived') {
       html += `<div class="run-actions"><button class="button primary" data-action="run" data-steps="1">▶ Run next step</button><button class="button secondary" data-action="run" data-steps="3">▶ Run up to 3 steps</button></div>`;
       if (!m.tasks.some(t => t.status === 'Failed')) {
-        html += `<div class="run-actions"><button class="button secondary" data-action="autorun" data-enabled="true">✦ Auto-run up to 3 tasks</button><span class="mission-summary">Opt-in · local app stays open · no automatic retries.</span></div>`;
+        html += `<div class="run-actions"><button class="button secondary" data-action="autorun" data-enabled="true">✦ Auto-run up to 3 tasks</button><span class="mission-summary">Runs on Archer's server while it is online · no automatic retries.</span></div>`;
       }
     }
   }
@@ -434,14 +491,45 @@ async function action(run, success) {
     window.ArcherPresence?.settle();
   }
 }
+// Navigation only. Jump links never authorize a mission or paid work.
+function scrollToOwnerSection(targetId, view) {
+  const node = targetId && $(targetId);
+  if (!node || !$(view + 'View').contains(node)) return;
+  if (node.tagName === 'DETAILS') node.open = true;
+  for (let parent = node.parentElement; parent; parent = parent.parentElement)
+    if (parent.tagName === 'DETAILS') parent.open = true;
+  node.scrollIntoView({ block: 'start' });
+  if (!node.matches('input, textarea, select, button, a, summary')) {
+    node.tabIndex = -1;
+  }
+  (node.tagName === 'DETAILS' ? node.querySelector('summary') : node).focus({ preventScroll: true });
+}
+async function refreshOwnerNumbers() {
+  const button = $('overviewRefresh');
+  if (button.disabled || appState.busy) return;
+  button.disabled = true;
+  try { renderUsage(await api('/api/usage'), appState.routing); await window.SpendingDashboard?.refresh(); }
+  catch (error) { notice('Could not refresh usage: ' + error.message, true); }
+  finally { button.disabled = false; }
+}
+$('overviewRefresh').addEventListener('click', refreshOwnerNumbers);
 function showView(view) {
   const allowed = ['archer', 'dashboard', 'missions', 'developer', 'social', 'settings', 'operations', 'inbox', 'attention', 'activity'];
   if (!allowed.includes(view)) view = 'archer';
   const returning = view === 'archer' && $('archerView').classList.contains('hidden');
   if (view !== 'archer') window.ArcherPresence?.stopListening();
   document.querySelectorAll('.view').forEach(section => section.classList.toggle('hidden', section.id !== `${view}View`));
-  document.querySelectorAll('.nav-link').forEach(link => link.classList.toggle('active', link.dataset.view === view));
-  $('breadcrumb').textContent = ({ archer: 'CONVERSATION', dashboard: 'BUSINESS DASHBOARD', missions: 'MISSION CONTROL', developer: 'DEVELOPMENT', social: 'SOCIAL MEDIA', settings: 'SETTINGS', operations: 'OPERATIONS', inbox: 'INBOX', attention: 'ATTENTION', activity: 'ACTIVITY' })[view];
+  document.querySelectorAll('.nav-link').forEach(link => {
+    const active = link.dataset.view === view;
+    link.classList.toggle('active', active);
+    if (active) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
+  });
+  // Reveal a secondary destination when reached through a direct shortcut.
+  const activeLink = document.querySelector('.nav-link.active');
+  if (activeLink?.closest('#moreNavigation')) $('moreNavigation').open = true;
+  window.scrollTo(0, 0);
+  if (view === 'dashboard') refreshOwnerNumbers();
+  $('breadcrumb').textContent = ({ archer: 'CONVERSATION', dashboard: 'BUSINESS OVERVIEW', missions: 'RESEARCH MISSIONS', developer: 'DEVELOPMENT', social: 'SOCIAL MEDIA', settings: 'SETTINGS', operations: 'OPERATIONS', inbox: 'INBOX', attention: 'NEEDS ATTENTION', activity: 'ACTIVITY LOG' })[view];
   if (returning) window.ArcherPresence?.returnToConversation?.();
   if (view === 'operations' || view === 'archer' || view === 'settings')
     window.OperatorContext?.refresh().catch(error => console.warn('Context refresh failed:', error.message));
@@ -452,7 +540,43 @@ document.addEventListener('click', async event => {
   const link = event.target.closest('[data-view]');
   if (link) { showView(link.dataset.view); return; }
   const navLink = event.target.closest('[data-go-view]');
-  if (navLink) { showView(navLink.dataset.goView); return; }
+  if (navLink) {
+    const view = navLink.dataset.goView;
+    const sprint = appState.data.businessWorkspace?.revenueSprints?.[0];
+    if (navLink.hasAttribute('data-open-sprint-research') && sprint) {
+      if (appState.data.missions.some(m => m.id === sprint.researchMissionId))
+        appState.selectedMissionId = sprint.researchMissionId;
+    }
+    const targetMission = navLink.dataset.missionId;
+    if (targetMission && appState.data.missions.some(m => m.id === targetMission))
+      appState.selectedMissionId = targetMission;
+    showView(view);
+    if (targetMission) render();
+    if (navLink.dataset.projectId && view === 'developer') {
+      const picker = $('managedProjectSelect');
+      if ([...picker.options].some(o => o.value === navLink.dataset.projectId)) {
+        if (picker.value !== navLink.dataset.projectId) {
+          picker.value = navLink.dataset.projectId;
+          picker.dispatchEvent(new Event('change'));
+        }
+      } else {
+        notice('The project list is still loading. Refresh Work and select the project.');
+        return;
+      }
+    }
+    if (navLink.hasAttribute('data-open-sprint-development') && sprint) {
+      const picker = $('managedProjectSelect');
+      if ([...picker.options].some(o => o.value === sprint.projectId)) {
+        if (picker.value !== sprint.projectId) {
+          picker.value = sprint.projectId;
+          picker.dispatchEvent(new Event('change'));
+        }
+      } else notice('Select GeoShift in the project picker when it loads.');
+    }
+    if (navLink.hasAttribute('data-open-sprint-research')) render();
+    if (navLink.dataset.scrollTo) scrollToOwnerSection(navLink.dataset.scrollTo, view);
+    return;
+  }
   const issue = event.target.closest('[data-open-mission]');
   if (issue) {
     appState.selectedMissionId = issue.dataset.openMission;
@@ -504,8 +628,8 @@ $('homeDevelopmentSetupRefresh').addEventListener('click', async () => {
 // not permission to spend, rerun coding or change the PR.
 $('homeOwnerFeedbackCheck').addEventListener('click', async () => {
   const button = $('homeOwnerFeedbackCheck');
-  const pulse = latestDevelopmentPulse(appState.data);
-  const project = appState.projectReadiness.find(p => p.repository === pulse?.repository);
+  const pulse = selectedDevelopmentPulse(appState.data);
+  const project = selectedProjectReadiness(pulse);
   const batchId = pulse?.batch?.id;
   if (button.disabled || !project || !/^[0-9a-fA-F-]{36}$/.test(project.id || '') ||
       !/^[0-9a-fA-F-]{36}$/.test(batchId || '') || pulse?.tone !== 'ready') return;
@@ -515,7 +639,7 @@ $('homeOwnerFeedbackCheck').addEventListener('click', async () => {
   body.hidden = true;
   try {
     const result = await api('/api/projects/' + project.id + '/batches/' + batchId + '/owner-feedback');
-    if (latestDevelopmentPulse(appState.data)?.batch?.id !== batchId) return;
+    if (selectedDevelopmentPulse(appState.data)?.batch?.id !== batchId) return;
     status.textContent = result.detail || 'Review check finished. No work started.';
     const reviewFound = result.status === 'review-requested' && typeof result.body === 'string';
     body.textContent = reviewFound ? result.body.slice(0, 3000) : '';
@@ -544,7 +668,7 @@ $('homeOwnerRevisionAuthorize').addEventListener('click', async () => {
   const approval = appState.ownerReview;
   const button = $('homeOwnerRevisionAuthorize');
   if (!approval || button.disabled || !$('homeOwnerRevisionTests').checked ||
-      latestDevelopmentPulse(appState.data)?.batch?.id !== approval.batchId) return;
+      selectedDevelopmentPulse(appState.data)?.batch?.id !== approval.batchId) return;
   button.disabled = true;
   try {
     const response = await api('/api/projects/' + approval.projectId +
@@ -570,16 +694,15 @@ $('homeOwnerRevisionAuthorize').addEventListener('click', async () => {
 $('homeDevelopmentSourceVerify').addEventListener('click', async () => {
   const button = $('homeDevelopmentSourceVerify');
   if (button.disabled) return;
-  const pulse = latestDevelopmentPulse(appState.data);
-  const project = appState.projectReadiness.find(p => p.repository === pulse?.repository);
+  const pulse = selectedDevelopmentPulse(appState.data);
+  const project = selectedProjectReadiness(pulse);
   if (!project || !/^[0-9a-fA-F-]{36}$/.test(project.id || '')) return;
   button.disabled = true;
   const label = $('homeDevelopmentSourceStatus');
   label.textContent = 'Checking GitHub source and independent CI registration…';
   try {
     const result = await api('/api/projects/' + project.id + '/verify-source');
-    if (appState.projectReadiness.find(p => p.repository ===
-        latestDevelopmentPulse(appState.data)?.repository)?.id !== project.id) return;
+    if (selectedProjectReadiness(selectedDevelopmentPulse(appState.data))?.id !== project.id) return;
     if (result.status === 'source-readable' && /^[a-fA-F0-9]{40}$/.test(result.commitSha || '')) {
       label.textContent = 'GitHub ' + result.branch + ' @ ' + result.commitSha.slice(0, 12) +
         ' · ' + result.eligibleSourceFiles + ' eligible source files · workflow active. ' +
@@ -588,6 +711,7 @@ $('homeDevelopmentSourceVerify').addEventListener('click', async () => {
       label.textContent = result.detail || 'Repository not yet verified. No coding was started.';
     }
   } catch {
+    if (selectedProjectReadiness(selectedDevelopmentPulse(appState.data))?.id !== project.id) return;
     label.textContent = 'GitHub preflight unavailable. Check local Archer and repository access; no coding was started.';
   } finally {
     button.disabled = false;
@@ -692,6 +816,7 @@ window.setInterval(() => {
   } else if (developmentNeedsRefresh(appState.data)) {
     // Read-only status polling; no AI request, GitHub write, or approval.
     api('/api/state').then(data => { appState.data = data; render(); })
+      .then(refreshOwnerNumbers)
       .catch(error => console.warn('Development pulse refresh failed:', error.message));
   }
 }, 5000);

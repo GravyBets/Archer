@@ -3,6 +3,13 @@ using Archer.MissionControl.Domain;
 
 namespace Archer.MissionControl.Services;
 
+// Only fixed, non-sensitive explanations cross the planning error boundary.
+public sealed class DevelopmentPlanningException(string reason, string ownerDetail) : InvalidOperationException(ownerDetail)
+{
+    public string Reason { get; } = reason;
+    public string OwnerDetail { get; } = ownerDetail;
+}
+
 public static class ProjectPolicy
 {
     private static readonly Regex Repo = new(@"^[A-Za-z0-9-]{1,39}/[A-Za-z0-9_.-]{1,100}$");
@@ -147,6 +154,64 @@ public static class ProjectPolicy
             if (!cumulative && task.ContextPaths.Any(used.Contains))
                 throw new InvalidOperationException("Independent tasks cannot depend on files another task will change.");
     }
+
+    public static ProjectPlanDraft ValidatePlanningOutcome(ProjectPlanDraft? plan, IReadOnlyList<string> eligiblePaths,
+        ManagedProject project, string objective, IReadOnlyList<string>? allPaths, bool reassessment)
+    {
+        if (plan is null || string.IsNullOrWhiteSpace(plan.Summary) || plan.Summary.Length > 800 || plan.Tasks is null)
+            throw new DevelopmentPlanningException("invalid-plan", "Archer received an incomplete plan. No coding tasks were saved.");
+        if (plan.Disposition != "continue")
+        {
+            if (plan.Disposition is not ("review" or "blocked") || plan.Tasks.Count != 0)
+                throw new DevelopmentPlanningException("invalid-plan", "Archer received an inconsistent plan. No coding tasks were saved.");
+            if (!reassessment)
+                throw plan.Disposition == "review"
+                    ? new DevelopmentPlanningException("no-change", "Archer found no justified code change in the approved scope. Review the objective or give a more specific outcome. No draft was created.")
+                    : new DevelopmentPlanningException("out-of-scope", "Archer could not identify work within the approved scope. Review the objective and approved source paths. No draft was created.");
+            return plan;
+        }
+        try { ValidatePlan(plan, eligiblePaths, project, allPaths); }
+        catch (InvalidOperationException)
+        {
+            throw new DevelopmentPlanningException("plan-bounds", "The proposed plan exceeded task or file limits, or referenced conflicting or unapproved files. No coding tasks were saved. Try a smaller objective within approved paths.");
+        }
+        try { DevelopmentDeliverableGate.RequirePlannedEvidence(project, objective, plan); }
+        catch (InvalidOperationException)
+        {
+            throw new DevelopmentPlanningException("missing-evidence", "The plan omitted an explicitly requested new regression test within the approved test roots. No coding tasks were saved.");
+        }
+        return plan;
+    }
+
+    public static bool SameInitialPlanningClaim(ProjectObjective current, ProjectObjective original) =>
+        current.Id == original.Id && current.Description == original.Description &&
+        current.DelegatedUntilUtc == original.DelegatedUntilUtc &&
+        current.DependsOn.SequenceEqual(original.DependsOn) &&
+        current.PlanningState == "Planning" && current.PlanningAttempted && current.PlanningCyclesUsed == 1 &&
+        current.Continuous == original.Continuous && current.MaxCodingAttempts == original.MaxCodingAttempts &&
+        current.MaxPlanningCycles == original.MaxPlanningCycles &&
+        current.ResumeDelegationAfterRestart == original.ResumeDelegationAfterRestart;
+
+    public static bool SamePlanningScope(ManagedProject current, ManagedProject original) =>
+        current.Id == original.Id && current.Repository == original.Repository &&
+        current.Technology == original.Technology && current.SourceRoots.SequenceEqual(original.SourceRoots) &&
+        current.RegressionTestRoots.SequenceEqual(original.RegressionTestRoots) &&
+        current.WorkflowFile == original.WorkflowFile && current.VerificationJob == original.VerificationJob &&
+        current.RequiredSteps.SequenceEqual(original.RequiredSteps) &&
+        current.AllowNewSourceFiles == original.AllowNewSourceFiles &&
+        current.CumulativeWorkspaces == original.CumulativeWorkspaces &&
+        current.RequireSandbox == original.RequireSandbox;
+
+    public static bool MayContinueInitialPlanning(ArcherState state, ManagedProject current,
+        ProjectObjective objective, ManagedProject original, ProjectObjective originalObjective, DateTimeOffset now) =>
+        !current.Paused && SamePlanningScope(current, original) && SameInitialPlanningClaim(objective, originalObjective) &&
+        ObjectiveReady(current, objective) && objective.DelegatedUntilUtc > now &&
+        InitialPlanningCapacityAvailable(state, current, objective, now);
+
+    public static bool InitialPlanningCapacityAvailable(ArcherState state, ManagedProject project, ProjectObjective objective, DateTimeOffset now) =>
+        AttemptsToday(state, project.Id, now) < project.DailyAttemptLimit &&
+        state.DevelopmentBatches.Count < 100 && !state.DevelopmentBatches.Any(b => b.ProjectId == project.Id &&
+            (b.ObjectiveId == objective.Id || b.Armed || b.Tasks.Any(t => t.Status is "Editing" or "Publishing")));
 
     public static bool ObjectiveReady(ManagedProject project, ProjectObjective objective) =>
         project.Objectives.Any(o => o.Id == objective.Id) && objective.AcceptedAtUtc is null &&

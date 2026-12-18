@@ -104,7 +104,12 @@ app.MapPost("/v1/challenge", (ChallengeRequest request, HttpContext ctx) =>
        (request.Method=="POST" && !CanWrite(ctx)) ||
        (request.Method=="GET" && !CanRead(ctx))) return Results.StatusCode(403);
     var challenge=proof.Begin(request.Method,request.Path,request.BodyHash,DateTimeOffset.UtcNow);
-    return challenge is null ? Results.BadRequest(new {error="Invalid or unavailable proof challenge."}) : Results.Ok(challenge);
+    // Report only the validated JWT's current capability. The challenge does
+    // not authorize any operation; the exact device proof and scope checks
+    // below still apply independently. Older native clients ignore this field.
+    return challenge is null ? Results.BadRequest(new {error="Invalid or unavailable proof challenge."}) :
+        Results.Ok(new {challenge.Ticket, challenge.Nonce, challenge.Method, challenge.Path,
+            challenge.BodyHash, challenge.Expires, canWrite=CanWrite(ctx)});
 }).RequireAuthorization();
 app.MapGet(DeviceProof.Overview,async Task<IResult>(HttpContext ctx,IHttpClientFactory clients,CancellationToken ct)=>
 {

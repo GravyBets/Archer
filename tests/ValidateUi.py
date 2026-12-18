@@ -274,7 +274,7 @@ assert 'Get-Event -SourceIdentifier' in NATIVE_VOICE
 assert 'class="archer-home-primary"' in HTML
 assert 'class="archer-presence-column"' in HTML
 def pane(name):
-    return HTML.split(f'id="{name}View"', 1)[1].split('<section id=', 1)[0]
+    return re.split(r'<section id="[A-Za-z]+View"', HTML.split(f'id="{name}View"', 1)[1], maxsplit=1)[0]
 
 assert 'id="chatMessages"' in pane("archer")
 assert 'id="homeDevelopmentPulse"' in pane("developer")
@@ -330,7 +330,9 @@ assert "DevelopmentDeliverableGate.Check(" in WORKER, "CI completion checks owne
 assert 'b.DeliverableStatus = !audit.EvidencePresent' in WORKER and '"Missing evidence"' in WORKER, "Deliverable readiness comes from evidence, not only green CI"
 assert "DevelopmentBatchPolicy.CompleteCi(b, t, \"Blocked\"" in WORKER, "Missing requested artifacts fail closed without another paid attempt"
 assert "DeliverableStatus" in MODELS, "Persisted state contains the audit outcome"
-assert "DevelopmentDeliverableGate.RequirePlannedEvidence(" in AI, "Planning rejects omitted explicit regression work"
+POLICY = (ROOT.parent / "Services" / "ProjectPolicy.cs").read_text(encoding="utf-8")
+planning_outcome = POLICY.split("public static ProjectPlanDraft ValidatePlanningOutcome(", 1)[1].split("public static bool SameInitialPlanningClaim(", 1)[0]
+assert "ProjectPolicy.ValidatePlanningOutcome(" in AI and "DevelopmentDeliverableGate.RequirePlannedEvidence(" in planning_outcome, "Planning rejects omitted explicit regression work through the shared outcome validator"
 assert "homeDevelopmentAudit" in JS and "deliverableStatus === 'Missing evidence'" in JS, "Home UI displays missing deliverables distinctly"
 
 assert "allowAdditiveRegressionTest: true" in JS and "expectedHeadSha: approval.headSha" in JS, "Browser must send explicit test scope and immutable expected head"
@@ -365,3 +367,31 @@ assert "JSON.stringify({ message, voiceMode, directOwnerInput: !mobileSource })"
 assert "document.addEventListener('visibilitychange'" in HOME_JS
 
 assert "en-gb" in HOME_JS.lower()
+
+# Owner experience: common work should not require opening advanced tools.
+assert HTML.index('id="ownerSpending"') < HTML.index('id="usageDetails"')
+assert HTML.index('id="spendSaveButton"') < HTML.index('id="cashRecords"')
+dev = pane("developer")
+assert dev.index('id="managedProjectSelect"') < dev.index('id="projectObjectiveText"') < dev.index('id="developmentBatchList"')
+assert dev.index('id="projectObjectives"') < dev.index('id="manualPlanDetails"') < dev.index('id="developmentSettings"')
+assert 'id="projectRecovery"' in dev
+assert "recoveryList.append(recovery)" in DEVELOPMENT_JS
+assert 'Full objective' in DEVELOPMENT_JS, "Do not discard the owner's actual requested scope"
+for target in re.findall(r'data-scroll-to="([^"]+)"', HTML):
+    assert target in page.ids, f"Broken quick link: {target}"
+assert "function scrollToOwnerSection" in JS
+assert "sprint.researchMissionId" in JS and "sprint.projectId" in JS
+assert "link.setAttribute('aria-current', 'page')" in JS
+assert "then(refreshOwnerNumbers)" in JS and "renderUsage(await api('/api/usage')" in JS
+OWNER_CSS = (ROOT / "css" / "business-workspace.css").read_text(encoding="utf-8")
+assert ".workspace-form input[type=checkbox]" in OWNER_CSS
+assert "#fundingForm .voice-toggle" in OWNER_CSS
+assert ".view .archer-work-pulse" in CSS
+print("PASS: owner navigation, visible assignments, budget placement and read-only refresh checks")
+
+nav=HTML.split('<nav class="nav"',1)[1].split('</nav>',1)[0]
+primary=nav.split('<details class="nav-more"',1)[0]
+assert re.findall(r'data-view="([^"]+)"',primary)==['archer','developer','inbox','dashboard','settings']
+assert 'data-go-view="missions">Research</button>' in HTML and 'data-go-view="developer">Development</button>' in HTML
+assert 'ownerNextButton' in page.ids and 'renderOwnerNext(appState.data)' in JS
+print("PASS: Five primary destinations, reachable advanced tools and next-action shortcut")
