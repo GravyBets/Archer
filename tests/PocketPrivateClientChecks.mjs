@@ -106,6 +106,7 @@ assert.equal(ui.counts().stored,null);
 const stale=await uiHarness({saved:id,write:false});
 assert.equal(stale.el('write-help').hidden,false);
 assert.equal(stale.el('receipt').disabled,true);
+assert.equal(stale.el('discard').hidden,false,'read-only connection still permits explicit local status recovery');
 await stale.click('refresh');await stale.click('receipt');
 assert.deepEqual(stale.counts(),{stored:id,sends:0,receipts:0});
 stale.write(true);await stale.click('refresh');await stale.click('receipt');
@@ -119,6 +120,13 @@ await uncertain.click('refresh');await uncertain.click('receipt');
 assert.equal(uncertain.counts().stored,opaque);
 assert.equal(uncertain.counts().sends,1);
 assert.match(uncertain.el('notice').textContent,/HTTP 403/);
+assert.equal(uncertain.el('discard').hidden,false,'failed receipt lookup offers explicit local recovery');
+assert.match(uncertain.el('receipt-status').textContent,/Check the conversation/);
+await uncertain.click('refresh');
+assert.equal(uncertain.el('discard').hidden,false,'refresh does not remove recovery control');
+await uncertain.click('discard');
+assert.deepEqual(uncertain.counts(),{stored:null,sends:1,receipts:1},'clearing local status never resends');
+assert.equal(uncertain.el('send').disabled,false,'conversation can continue after deliberate clearance');
 console.log('PASS: Read-only status, unsent draft recovery, legacy pending receipt preservation, uncertain response retained and no automatic resend');
 
 const work=await uiHarness({saved:id,assignments:[
