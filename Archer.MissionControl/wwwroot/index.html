@@ -6,13 +6,14 @@
   <meta name="theme-color" content="#090f18" />
   <title>ARCHER — Personal AI Operator</title>
   <link rel="stylesheet" href="/css/app.css?v=20261218-owner2" />
-  <link rel="stylesheet" href="/css/business-workspace.css?v=20261218-owner2" />
+  <link rel="stylesheet" href="/css/business-workspace.css?v=20261218-today1" />
 </head>
 <body>
   <div class="app-shell">
     <aside class="sidebar">
       <div class="brand"><div class="brand-mark">A<span>.</span></div><div><strong>ARCHER</strong><small>PERSONAL AI OPERATOR</small></div></div>
       <nav class="nav" aria-label="Main navigation">
+        <button class="nav-link" data-view="today"><span class="nav-icon" aria-hidden="true">⌂</span> Today</button>
         <button class="nav-link active" data-view="archer" aria-current="page"><span class="nav-icon" aria-hidden="true">◉</span> Conversation</button>
         <button class="nav-link" data-view="developer"><span class="nav-icon" aria-hidden="true">▦</span> Work</button>
         <button class="nav-link" data-view="inbox"><span class="nav-icon" aria-hidden="true">✉</span> Inbox <span id="inboxNavCount" class="inbox-nav-count hidden">0</span></button>
@@ -78,6 +79,27 @@
               </div>
             </form>
           </section>
+          </div>
+        </section>
+        <section id="todayView" class="view hidden" aria-labelledby="todayHeading">
+          <div class="hero"><div class="hero-head"><div><h1 id="todayHeading">Today</h1><p id="todayStatus" role="status">Loading your work…</p></div><button type="button" class="button secondary" id="todayRefresh">Refresh</button></div></div>
+          <div id="todayContent" hidden>
+            <div class="today-next panel">
+              <div><h2 id="todayAction">Checking your work…</h2><p id="todayActionDetail"></p></div>
+              <button type="button" class="button primary" id="todayActionButton" data-go-view="developer">View work</button>
+            </div>
+            <div class="today-metrics">
+              <div class="panel today-metric"><span>Research steps completed · last 24h</span><strong id="todayCompleted">—</strong></div>
+              <div class="panel today-metric"><span>Running now / queued</span><strong id="todayRunning">—</strong></div>
+              <div class="panel today-metric"><span>AI estimate · last 24h</span><strong id="todayAiCost">—</strong><small id="todayAiNote"></small></div>
+              <div class="panel today-metric"><span>Recorded revenue · UTC month</span><strong id="todayRevenue">—</strong><small id="todayExpenses"></small></div>
+            </div>
+            <div class="today-columns">
+              <section class="panel today-list"><div class="today-list-head"><h2>Needs your decision</h2><button type="button" class="button secondary" data-go-view="inbox">Inbox</button></div><p id="todayDecisionsCount"></p><div id="todayDecisions"></div></section>
+              <section class="panel today-list"><div class="today-list-head"><h2>In progress</h2><button type="button" class="button secondary" data-go-view="developer" data-scroll-to="developmentWork">Work</button></div><div id="todayActive"></div></section>
+              <section class="panel today-list"><div class="today-list-head"><h2>Up next</h2><button type="button" class="button secondary" data-go-view="developer" data-scroll-to="developmentWork">View queue</button></div><p id="todayBacklogCount"></p><div id="todayBacklog"></div></section>
+            </div>
+            <p class="developer-footnote">Saved Archer records only. Cash is owner-recorded, AI spending is estimated, and verified work is not proof of deployment.</p>
           </div>
         </section>
         <section id="dashboardView" class="view hidden">
@@ -426,7 +448,7 @@
               </div>
             </div>
 <div id="developmentBatchList" class="dev-work-list"></div>
-              <section id="savedAssignments" class="saved-work" aria-labelledby="savedAssignmentsHeading"><h3 id="savedAssignmentsHeading">Saved assignments</h3><p>Choose a saved objective and authorize Archer when you are ready.</p><div id="projectObjectives" class="dev-work-list"></div></section>
+              <section id="savedAssignments" class="saved-work" aria-labelledby="savedAssignmentsHeading"><h3 id="savedAssignmentsHeading">Saved assignments</h3><p>Choose a saved objective and authorize Archer when you are ready.</p><details id="queueSavedPanel" class="dev-disclosure" hidden><summary>Queue several saved assignments</summary><p>Select up to three small objectives. Archer may plan each once and attempt up to two coding changes within 24 hours and your existing spending limits. Dependencies must be accepted first. Nothing merges or deploys automatically.</p><div id="queueSavedChoices"></div><button type="button" id="queueSavedButton" class="button primary" disabled>Authorize selected queue</button></details><div id="projectObjectives" class="dev-work-list"></div></section>
               <details id="manualPlanDetails" class="dev-disclosure"><summary>Advanced planning and recovery</summary><div id="projectRecovery"></div>              <label for="developmentObjective">Development objective
                 <textarea id="developmentObjective" rows="3" maxlength="1000" placeholder="Describe a small implementation objective for the selected project."></textarea>
               </label>
@@ -740,7 +762,7 @@
   </div>
   <dialog id="missionDialog" class="modal"><form id="missionForm" method="dialog"><div class="modal-head"><div class="eyebrow">NEW OBJECTIVE</div><h2>Assign a mission</h2><p>Tell Archer what success looks like.</p></div><label for="missionTitle">Mission name</label><input id="missionTitle" maxlength="100" required minlength="3" placeholder="Build $1,000/month in recurring revenue" /><label for="missionObjective">Objective</label><textarea id="missionObjective" maxlength="3000" minlength="10" required rows="5" placeholder="Research, compare, and validate business opportunities that could generate recurring revenue. Prioritize real customer demand and practical execution."></textarea><div class="modal-actions"><button type="button" class="button secondary" id="cancelMission">Cancel</button><button class="button primary" type="submit">Create Mission</button></div></form></dialog>
   <script src="/js/mission-voice.js" defer></script>
-  <script src="/js/app.js?v=20261218-owner2" defer></script>
+  <script src="/js/app.js?v=20261218-today1" defer></script>
   <script src="/js/archer-home.js?v=20261122-half-second-pause1" defer></script>
    <script src="/js/desktop-voice.js?v=20261120-native1" defer></script>
   <script src="/js/realtime-voice.js" defer></script>
@@ -749,7 +771,7 @@
   <script src="/js/operator-context.js" defer></script>
   <script src="/js/spending.js" defer></script>
   <script src="/js/coding.js" defer></script>
-  <script src="/js/development-batches.js?v=20261218-owner2" defer></script>
+  <script src="/js/development-batches.js?v=20261218-queue1" defer></script>
   <script src="/js/communications.js" defer></script>
   <script src="/js/inbox.js" defer></script>
   <script src="/js/mobile-drafts.js" defer></script>
@@ -757,3 +779,4 @@
   <script src="/js/business-workspace.js" defer></script>
 </body>
 </html>
+
