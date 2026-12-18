@@ -59,3 +59,8 @@ for ce,ge,fp in [(core,gateway_env,"bad"),(core,gateway_env.replace("ONLY=true",
     except ValueError: continue
     raise AssertionError("Unsafe approval accepted")
 print("PASS: Pocket browser-only boundary and static UI, no persistent tokens, pinned dependency, no automatic messages, config-only approval with original core flags preserved")
+
+assert 'work-summary' in ids and 'work-count' in ids and 'pending-title' in ids
+assert '45_000' in app and "selectedTab==='chat'" in app
+assert 'Review and decisions' in app and 'Saved and finished' in app
+print("PASS: Owner-first Pocket hierarchy, bounded read-only work refresh and explicit message state")
