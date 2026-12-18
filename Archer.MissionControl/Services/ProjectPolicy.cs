@@ -315,10 +315,11 @@ public static class SelfDevelopmentPolicy
         steps.SequenceEqual(RequiredSteps, StringComparer.Ordinal) &&
         roots.SequenceEqual(new[] { Root }, StringComparer.Ordinal) && !newFiles && testRoots.Count == 0;
     public static bool Configured(ManagedProject project) =>
-        !IsSelf(project.Repository) || (Enabled && ApprovedPaths.Count > 0 && project.CumulativeWorkspaces &&
+        !IsSelf(project.Repository) || (Enabled && ApprovedPaths.Count > 0 && project.CumulativeWorkspaces && project.DailyAttemptLimit is >= 1 and <= 6 &&
             ValidProfile(project.WorkflowFile, project.VerificationJob, project.RequiredSteps,
                 project.SourceRoots, project.AllowNewSourceFiles, project.RegressionTestRoots));
     public static RegisterProjectRequest Profile() => new("Archer", Repository, ".NET / JavaScript",
         [Root], "build.yml", "build", RequiredSteps.ToList(), 4, 6,
         AllowNewSourceFiles: false, CumulativeWorkspaces: true);
 }
+
