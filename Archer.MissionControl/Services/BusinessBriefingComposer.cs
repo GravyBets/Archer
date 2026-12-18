@@ -154,6 +154,10 @@ public sealed class BusinessBriefingComposer(JsonFileStore store, ApiUsageLedger
         var body = new StringBuilder();
         body.AppendLine($"Archer briefing — {local:ddd, MMM d yyyy h:mm tt} ({prefs.TimeZoneId})");
         body.AppendLine("Window: last 24 hours unless noted.");
+        body.AppendLine(CompanionBridge.WorkSummary(state));
+        body.AppendLine("AI cost (local estimate): $" + totals.EstimatedCostLast24HoursUsd.ToString("0.0000", CultureInfo.InvariantCulture) +
+            " in 24h; $" + funding.AvailableUsd.ToString("0.0000", CultureInfo.InvariantCulture) +
+            " available under current safeguards. Review Work and Inbox for decisions.");
         body.AppendLine($"Missions: {activeMissions} active/ready; {completed24} tasks completed; {failedTasks} currently failed.");
         body.AppendLine($"Websites: {enabled.Length} enabled; {up} up, {degraded} degraded, {down} down based on checks in last 20m; {stale} stale, {never} never checked.");
         body.AppendLine($"Availability incidents: {outages24} outages and {recovered24} recoveries recorded.");
@@ -215,3 +219,4 @@ public sealed class BusinessBriefingComposer(JsonFileStore store, ApiUsageLedger
             }, alerts);
     }
 }
+
