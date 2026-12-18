@@ -8,6 +8,37 @@
   const picker = el('managedProjectSelect');
   let busy = false, refreshing = false, projects = [], batches = [], selectedObjective = null, selfAudit = null, lastSnapshot = '';
   const current = () => projects.find(p => p.id === picker.value);
+  let queueProject = null;
+  const queueSelection = new Set();
+  function renderSavedQueue(p, projectBatches) {
+    const panel=el('queueSavedPanel'), choices=el('queueSavedChoices'), button=el('queueSavedButton');
+    if(queueProject!==p?.id){queueProject=p?.id;queueSelection.clear();}
+    const candidates = p?.enabled && !p.paused && p.repository.toLowerCase()!=='gravybets/archer' ?
+      p.objectives.filter(o=>!o.acceptedAtUtc&&!o.planningAttempted&&o.planningState==='Not delegated'&&!o.delegatedUntilUtc&&
+        !projectBatches.some(b=>b.objectiveId===o.id)).slice(0,12) : [];
+    for(const id of queueSelection)if(!candidates.some(o=>o.id===id))queueSelection.delete(id);
+    panel.hidden=!candidates.length;choices.replaceChildren();
+    const inputs=[];
+    function sync(){button.disabled=busy||queueSelection.size===0;for(const input of inputs)input.disabled=busy||(!input.checked&&queueSelection.size>=3);}
+    for(const o of candidates){
+      const label=element('label','');label.className='queue-saved-choice';
+      const input=document.createElement('input');input.type='checkbox';input.checked=queueSelection.has(o.id);inputs.push(input);
+      input.addEventListener('change',()=>{if(input.checked&&queueSelection.size<3)queueSelection.add(o.id);else {queueSelection.delete(o.id);input.checked=false;}sync();});
+      label.append(input,element('span',o.description));choices.append(label);
+    }
+    sync();
+    button.onclick=()=>{
+      if(busy||!p?.enabled||!queueSelection.size)return;
+      const selected=candidates.filter(o=>queueSelection.has(o.id));
+      if(!selected.length||selected.length>3)return;
+      const resume=el('developmentResumeAfterRestart').checked;
+      const prompt='Authorize these exact saved assignments for 24 hours?\n\n'+selected.map(o=>'• '+o.description).join('\n')+
+        '\n\nUp to '+selected.length+' planning calls and '+(selected.length*2)+' coding attempts total, subject to existing limits. '+(resume?'Resume unstarted authorized work after restart.':'Do not resume authorization after restart.')+' No merge or deployment.';
+      if(!window.confirm(prompt))return;
+      void command('/api/projects/'+p.id+'/queue-saved',{objectiveIds:selected.map(o=>o.id),confirm:true,resumeAfterRestart:resume},'POST',()=>queueSelection.clear());
+    };
+  }
+
   function element(tag, value) {
     const node = document.createElement(tag);
     node.textContent = value;
@@ -219,6 +250,7 @@
     const dependency = el('projectDependency'); const oldDep = dependency.value;
     objectives.replaceChildren(); recoveryList.replaceChildren(); memories.replaceChildren(); history.replaceChildren(); overview.replaceChildren(); list.replaceChildren();
     dependency.replaceChildren(option('', 'None'));
+    renderSavedQueue(p, p ? batches.filter(b => b.projectId === p.id) : []);
     if (!p) { list.append(element('p', 'No project selected. Open Project settings to add one.')); objectives.append(element('p', 'Select a project to see saved assignments.')); return; }
     const projectBatches = batches.filter(b => b.projectId === p.id);
     // Only an identical, newer verified assignment can move an earlier failure into history.
@@ -376,3 +408,4 @@
     if (!document.hidden && !el('developerView').classList.contains('hidden')) refresh();
   }, 15000);
 })();
+
