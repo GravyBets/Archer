@@ -386,3 +386,10 @@ assert ".workspace-form input[type=checkbox]" in OWNER_CSS
 assert "#fundingForm .voice-toggle" in OWNER_CSS
 assert ".view .archer-work-pulse" in CSS
 print("PASS: owner navigation, visible assignments, budget placement and read-only refresh checks")
+
+nav=HTML.split('<nav class="nav"',1)[1].split('</nav>',1)[0]
+primary=nav.split('<details class="nav-more"',1)[0]
+assert re.findall(r'data-view="([^"]+)"',primary)==['archer','developer','inbox','dashboard','settings']
+assert 'data-go-view="missions">Research</button>' in HTML and 'data-go-view="developer">Development</button>' in HTML
+assert 'ownerNextButton' in page.ids and 'renderOwnerNext(appState.data)' in JS
+print("PASS: Five primary destinations, reachable advanced tools and next-action shortcut")
