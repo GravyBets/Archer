@@ -182,8 +182,9 @@ public static class CompanionBridge
             $"{active} active or queued; {notices.Count(n => n.Status == "needs attention")} need attention.";
     }
 
-    public static object Overview(ArcherState s) => new
+    public static object Overview(ArcherState s, OwnerToday.Snapshot? today = null) => new
     {
+        today = today ?? OwnerToday.Build(s, DateTimeOffset.UtcNow),
         reviewEnabled = ReviewsEnabled,
         conversation = s.Conversation.TakeLast(50).Select(c => new { c.Id, c.Role, c.Content, c.CreatedAtUtc }).ToArray(),
         assignments = s.Projects.SelectMany(p => p.Objectives.TakeLast(10).Select(o =>
