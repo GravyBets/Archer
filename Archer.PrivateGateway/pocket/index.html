@@ -41,7 +41,7 @@
       <nav aria-label="Workspace">
         <button data-tab="chat" aria-selected="true">Conversation</button>
         <button data-tab="work" aria-selected="false">Work <span id="work-count" class="nav-count" hidden></span></button>
-        <button data-tab="inbox" aria-selected="false">Inbox</button>
+        <button data-tab="inbox" aria-selected="false">Inbox <span id="inbox-count" class="nav-count" hidden></span></button>
       </nav>
       <section id="chat" class="tab">
         <h2 class="sr-only">Conversation</h2>
@@ -69,13 +69,21 @@
         <div id="research"></div>
       </section>
       <section id="inbox" class="tab" hidden>
+        <h2>Your briefing</h2>
+        <p id="work-digest" class="muted"></p>
+        <p id="briefing" class="panel"></p>
+        <details id="daily-report-panel" class="panel" hidden>
+          <summary>Read saved daily business report</summary>
+          <p id="daily-report-date" class="muted"></p>
+          <p id="daily-report-text"></p>
+        </details>
         <h2>Needs your attention</h2>
         <div id="alerts"></div>
-        <h2>Latest briefing</h2>
-        <p id="briefing" class="panel"></p>
+        <p class="note">New items appear while Pocket is open. This is an in-app inbox, not a background push notification.</p>
       </section>
       <p class="note">Private owner access. Cost changes, releases, and account administration remain on the desktop dashboard.</p>
     </section>
   </main>
 </body>
 </html>
+
