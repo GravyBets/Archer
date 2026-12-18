@@ -1,0 +1,29 @@
+name: Archer Windows remote desktop shortcut
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tools/ArcherRemoteLauncher.ps1'
+      - 'tools/Install-ArcherRemoteShortcut.ps1'
+      - 'tests/Test-RemoteDesktopShortcut.ps1'
+      - '.github/workflows/archer-desktop-shortcut.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/ArcherRemoteLauncher.ps1'
+      - 'tools/Install-ArcherRemoteShortcut.ps1'
+      - 'tests/Test-RemoteDesktopShortcut.ps1'
+      - '.github/workflows/archer-desktop-shortcut.yml'
+permissions:
+  contents: read
+jobs:
+  shortcut:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise PowerShell 5.1 and shortcut creation without contacting any server
+        shell: powershell
+        run: ./tests/Test-RemoteDesktopShortcut.ps1
