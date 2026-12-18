@@ -409,6 +409,7 @@ public sealed class ProjectPlanTaskDraft
     public List<string> ContextPaths { get; set; } = [];
 }
 
+public sealed record QueueObjectivesRequest(Guid[]? ObjectiveIds, bool Confirm, bool ResumeAfterRestart = false);
 public sealed record DelegateObjectiveRequest(bool Confirm, bool ResumeAfterRestart = false, int MaxPlanningCycles = 1, int MaxCodingAttempts = 6);
 
 public sealed class SandboxEvidence
