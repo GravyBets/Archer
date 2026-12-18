@@ -217,6 +217,33 @@ public static class ProjectPolicy
         project.Objectives.Any(o => o.Id == objective.Id) && objective.AcceptedAtUtc is null &&
         objective.DependsOn.All(id => project.Objectives.Any(o => o.Id == id && o.AcceptedAtUtc is not null));
 
+    // One owner-confirmed batch of saved objectives. All-or-nothing; existing worker
+    // still claims each objective separately after dependencies and budget pass.
+    public static bool QueueSavedObjectives(ArcherState state, ManagedProject project, IReadOnlyList<Guid>? ids,
+        bool resumeAfterRestart, DateTimeOffset now)
+    {
+        if (project.Paused || !state.Projects.Any(p => p.Id == project.Id) || SelfDevelopmentPolicy.IsSelf(project.Repository) || ids is null ||
+            ids.Count is < 1 or > 3 || ids.Distinct().Count() != ids.Count ||
+            state.DevelopmentBatches.Count + ids.Count > 100) return false;
+        var selected = ids.Select(id => project.Objectives.SingleOrDefault(o => o.Id == id)).ToArray();
+        if (selected.Any(o => o is null || o.AcceptedAtUtc is not null || o.PlanningAttempted ||
+            o.PlanningState != "Not delegated" || o.DelegatedUntilUtc is not null ||
+            o.DependsOn.Any(id => !project.Objectives.Any(d => d.Id == id)) ||
+            state.DevelopmentBatches.Any(b => b.ProjectId == project.Id && b.ObjectiveId == o.Id))) return false;
+        foreach (var o in selected)
+        {
+            o!.Continuous = false;
+            o.MaxPlanningCycles = 1;
+            o.MaxCodingAttempts = 2;
+            o.PlanningCyclesUsed = 0;
+            o.DelegatedUntilUtc = now.AddHours(24);
+            o.ResumeDelegationAfterRestart = resumeAfterRestart;
+            o.PlanningState = "Delegated";
+            o.PlanningDetail = "Owner queued this saved objective: one planning call and at most two coding attempts within 24 hours. Dependencies must be accepted; no automatic renewal.";
+        }
+        return true;
+    }
+
     public static bool CanPlanDelegated(ManagedProject project, ProjectObjective objective, DateTimeOffset now) =>
         !project.Paused && ObjectiveReady(project, objective) &&
         objective.PlanningState == "Delegated" && !objective.PlanningAttempted &&
