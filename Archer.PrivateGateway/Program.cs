@@ -9,6 +9,8 @@ using Microsoft.IdentityModel.Tokens;
 // Separate, private-network staging gateway, not the desktop admin site.
 // Run behind owner-managed private HTTPS ingress ONLY (no public Funnel).
 var settings = PrivateSettings.Load(Environment.GetEnvironmentVariable);
+var reviewEnabled = settings.Pocket && !settings.EnrollmentOnly &&
+    Environment.GetEnvironmentVariable("ARCHER_COMPANION_REVIEW_ENABLED") == "true";
 var builder = WebApplication.CreateBuilder(args);
 // OAuth redirect query strings may carry a short-lived authorization code.
 // Do not log incoming request URLs (including callback parameters).
@@ -56,7 +58,7 @@ app.Use(async(context,next)=>{
        (context.Request.Headers.ContainsKey("Origin") && origins.Count != 1) ||
        !PocketBoundary.Allows(settings, context.Request.Host.Host, context.Request.Method,
            context.Request.Path.Value ?? "", origins.Count == 1 ? origins[0] : null,
-           context.Request.QueryString.HasValue, context.Request.QueryString.Value?.Length ?? 0))
+           context.Request.QueryString.HasValue, context.Request.QueryString.Value?.Length ?? 0, reviewEnabled))
     { context.Response.StatusCode=403; return; }
     if (settings.Pocket)
     {
@@ -95,13 +97,14 @@ if (settings.Pocket)
     {
         domain = new Uri(settings.Owner.Issuer).Host,
         clientId = settings.Owner.NativeClientId, audience = settings.Owner.Audience,
-        enrollmentOnly = settings.EnrollmentOnly
+        enrollmentOnly = settings.EnrollmentOnly, reviewEnabled
     }));
 }
 app.MapPost("/v1/challenge", (ChallengeRequest request, HttpContext ctx) =>
 {
     if(request.Method is null || request.Path is null || request.BodyHash is null ||
        (request.Method=="POST" && !CanWrite(ctx)) ||
+       (request.Path==DeviceProof.Review && !GatewayScopes.CanAcceptReview(ctx.User,reviewEnabled)) ||
        (request.Method=="GET" && !CanRead(ctx))) return Results.StatusCode(403);
     var challenge=proof.Begin(request.Method,request.Path,request.BodyHash,DateTimeOffset.UtcNow);
     // Report only the validated JWT's current capability. The challenge does
@@ -109,7 +112,7 @@ app.MapPost("/v1/challenge", (ChallengeRequest request, HttpContext ctx) =>
     // below still apply independently. Older native clients ignore this field.
     return challenge is null ? Results.BadRequest(new {error="Invalid or unavailable proof challenge."}) :
         Results.Ok(new {challenge.Ticket, challenge.Nonce, challenge.Method, challenge.Path,
-            challenge.BodyHash, challenge.Expires, canWrite=CanWrite(ctx)});
+            challenge.BodyHash, challenge.Expires, canWrite=CanWrite(ctx), canReview=GatewayScopes.CanAcceptReview(ctx.User,reviewEnabled)});
 }).RequireAuthorization();
 app.MapGet(DeviceProof.Overview,async Task<IResult>(HttpContext ctx,IHttpClientFactory clients,CancellationToken ct)=>
 {
@@ -146,6 +149,20 @@ app.MapPost(DeviceProof.Receipt,async Task<IResult>(HttpContext ctx,IHttpClientF
     if(!Verify(ctx,body,proof))return Results.StatusCode(403);
     return await Forward(clients,"/api/companion/receipt",body,ct);
 }).RequireAuthorization();
+app.MapPost(DeviceProof.Review,async Task<IResult>(HttpContext ctx,IHttpClientFactory clients,CancellationToken ct)=>
+{
+    if(!GatewayScopes.CanAcceptReview(ctx.User,reviewEnabled)||!ctx.Request.HasJsonContentType())return Results.StatusCode(403);
+    using var stream=new MemoryStream();
+    var buffer=new byte[4096];int n;
+    while((n=await ctx.Request.Body.ReadAsync(buffer,ct))>0)
+    {
+        if(stream.Length+n>4096)return Results.StatusCode(413);
+        stream.Write(buffer,0,n);
+    }
+    var body=stream.ToArray();
+    if(!Verify(ctx,body,proof))return Results.StatusCode(403);
+    return await Forward(clients,"/api/companion/review",body,ct);
+}).RequireAuthorization();
 app.MapFallback(()=>Results.NotFound());
 app.Run();
 
@@ -174,3 +191,4 @@ static async Task<IResult> Forward(IHttpClientFactory clients,string path,byte[]
     {return Results.Json(new {error="Archer is unavailable or the connection was interrupted. Do not resend automatically."},statusCode:503);}
 }
 internal sealed record ChallengeRequest(string? Method,string? Path,string? BodyHash);
+
