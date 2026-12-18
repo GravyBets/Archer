@@ -134,6 +134,32 @@ class MetadataTests(unittest.TestCase):
             self.assertFalse(release.allowed_download(url))
 
 
+class GuardTests(unittest.TestCase):
+    def test_exact_guard_and_loaded_configuration(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(release, "protected", lambda *a,**kw:None):
+            systemd=Path(tmp)
+            values={}
+            for unit,user,kind in zip(release.UNITS,("archer","archergateway"),release.KINDS):
+                (systemd/unit).write_text("fixture")
+                override=systemd/(unit+".d");override.mkdir()
+                guard=override/release.GUARD_FILE
+                guard.write_text(release.GUARD_TEXT)
+                values[unit]={"User":user,"Group":user,"WorkingDirectory":str(release.BASE/kind),
+                    "FragmentPath":str(systemd/unit),"DropInPaths":str(guard),"NeedDaemonReload":"no",
+                    "NoNewPrivileges":"yes","ProtectSystem":"strict"}
+            def show(*args):
+                return values[args[-1]][args[-3]].encode()
+            release.verify_units(systemd,show)
+            values[release.UNITS[0]]["NeedDaemonReload"]="yes"
+            with self.assertRaises(release.Rejected):release.verify_units(systemd,show)
+            values[release.UNITS[0]]["NeedDaemonReload"]="no"
+            values[release.UNITS[0]]["DropInPaths"]=""
+            with self.assertRaises(release.Rejected):release.verify_units(systemd,show)
+            values[release.UNITS[0]]["DropInPaths"]=str(systemd/(release.UNITS[0]+".d")/release.GUARD_FILE)
+            guard.write_text("[Unit]\n")
+            with self.assertRaises(release.Rejected):release.verify_units(systemd,show)
+
+
 class TransactionTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -164,8 +190,18 @@ class TransactionTests(unittest.TestCase):
             self.assertEqual(release.source_id(self.base/kind), sha)
         self.assertEqual(self.state.read_text(),"state-and-ledger-not-rolled-back")
         self.assertFalse((self.base/".release-pending.json").exists())
+        self.assertFalse((self.base/release.START_BLOCK_NAME).exists())
     def test_success_retains_previous_and_state(self):
-        self.install()
+        move = release.move
+        def checked_move(source, destination):
+            self.assertTrue((self.base/release.START_BLOCK_NAME).exists())
+            move(source, destination)
+        def start():
+            self.assertFalse((self.base/release.START_BLOCK_NAME).exists())
+            self.assertTrue(all(release.source_id(self.base/kind)==NEW for kind in release.KINDS))
+            self.events.append("start")
+        with patch.object(release, "move", checked_move):
+            self.install(start=start)
         self.assertEqual(self.events, ["idle","stop","idle","backup","start"])
         for kind, sha in self.old.items():
             self.assertEqual(release.source_id(self.base/kind),NEW)
@@ -189,9 +225,32 @@ class TransactionTests(unittest.TestCase):
         self.assertIn("recovered",self.events)
     def test_recover_interrupted_after_first_move(self):
         release.record(self.base/".release-pending.json",{"commit":NEW,"old":self.old})
+        release.block_start(self.base)
         release.move(self.base/"core",self.transaction/"previous-core")
         release.recover(self.base,self.transaction,self.old,lambda:None,lambda:None)
         self.assert_previous()
+    def test_interruption_at_every_partial_move_blocks_restart(self):
+        # Simulate SIGKILL/power loss without running finally/except handlers.
+        # Run recovery at every directory transition boundary.
+        for count in range(5):
+            with self.subTest(count=count), tempfile.TemporaryDirectory() as tmp:
+                base=Path(tmp)
+                transaction=base/(".release-"+NEW)
+                transaction.mkdir()
+                for kind, old in self.old.items():
+                    for parent, sha in ((base,old),(transaction,NEW)):
+                        folder=parent/kind;folder.mkdir()
+                        (folder/"SOURCE_COMMIT").write_text(sha)
+                release.record(base/".release-pending.json",{"commit":NEW,"old":self.old})
+                release.block_start(base)
+                moves=[(base/"core",transaction/"previous-core"),(transaction/"core",base/"core"),
+                       (base/"gateway",transaction/"previous-gateway"),(transaction/"gateway",base/"gateway")]
+                for src,dst in moves[:count]: release.move(src,dst)
+                self.assertTrue((base/release.START_BLOCK_NAME).exists())
+                def safe_start():
+                    self.assertFalse((base/release.START_BLOCK_NAME).exists())
+                    self.assertTrue(all(release.source_id(base/kind)==sha for kind,sha in self.old.items()))
+                release.recover(base,transaction,self.old,lambda:None,safe_start)
     def test_failed_rollback_health_preserves_marker(self):
         def always_fail(): raise release.Rejected("health")
         with self.assertRaises(release.Rejected): self.install(start=always_fail)
