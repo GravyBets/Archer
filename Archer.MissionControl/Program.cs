@@ -1041,6 +1041,33 @@ app.MapGet("/api/companion/overview", async Task<IResult> (HttpContext context, 
     if (!CompanionBridge.Authorized(context)) return Results.StatusCode(403);
     return Results.Ok(await store.ReadAsync(CompanionBridge.Overview, ct));
 });
+app.MapPost("/api/companion/review", async Task<IResult> (HttpContext context, CompanionBridge.ReviewRequest request,
+    JsonFileStore store, ProjectCiVerifier ci, CancellationToken ct) =>
+{
+    if (!CompanionBridge.Authorized(context) || !CompanionBridge.ReviewsEnabled || !context.Request.HasJsonContentType() || !request.Confirm)
+        return Results.StatusCode(403);
+    var snapshot = await store.ReadAsync(s =>
+    {
+        var p = s.Projects.SingleOrDefault(p => p.Id == request.ProjectId);
+        var o = p?.Objectives.SingleOrDefault(o => o.Id == request.ObjectiveId);
+        var b = s.DevelopmentBatches.SingleOrDefault(b => b.Id == request.BatchId);
+        return (Project: p, Batch: b, Candidate: p is null || o is null ? null : CompanionBridge.Reviewable(s, p, o));
+    }, ct);
+    if (snapshot.Project is not { } project || snapshot.Batch is not { } batch ||
+        !CompanionBridge.Matches(snapshot.Candidate, request) || !ProjectGitHubCredentials.IsConfigured(project.Repository))
+        return Results.Conflict();
+    try
+    {
+        if (!await ci.ReadyAsync(project, ct) ||
+            (await ci.InspectAsync(project, batch.Tasks.Last().Proposal!, ct, requireDraft: true)).Status != "Verified")
+            return Results.Conflict();
+        var accepted = await store.UpdateAsync(s => CompanionBridge.ReviewsEnabled &&
+            CompanionBridge.AcceptReview(s, project, request, DateTimeOffset.UtcNow), ct);
+        return accepted ? Results.Ok(new { status = "Accepted" }) : Results.Conflict();
+    }
+    catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+    catch (Exception) { return Results.Conflict(); }
+});
 app.MapPost("/api/companion/receipt", async Task<IResult> (HttpContext context, CompanionBridge.ReceiptRequest request,
     JsonFileStore store, CancellationToken ct) =>
 {
@@ -1300,7 +1327,8 @@ app.MapGet("/api/self-development/candidates/{id:guid}", async Task<IResult> (Gu
         return Results.Conflict(new { error = "Scoped credentials are not configured." });
     try
     {
-        if (!await ci.ReadyAsync(project, ct) || (await ci.InspectAsync(project, batch.Tasks.Last().Proposal!, ct, requireDraft: true)).Status != "Verified")
+        if (!await ci.ReadyAsync(project, ct) || (await ci.InspectAsync(project, batch.Tasks.Last().Proposal!, ct, requireDraft: true)).Status != "Verified" ||
+            !await ci.VerifySelfDiffAsync(project, candidate, ct))
             return Results.Conflict(new { error = "The exact draft is no longer independently verified." });
         var unchanged = await store.ReadAsync(s =>
         {
@@ -1688,3 +1716,4 @@ static bool LocalDevelopmentRequest(HttpContext context)
 
 record DesktopVoicePauseRequest(double PauseSeconds);
 record OwnerReviewRevisionRequest(bool Confirm, long CommentId, string ExpectedHeadSha, bool AllowAdditiveRegressionTest);
+
