@@ -5,27 +5,27 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#090f18" />
   <title>ARCHER — Personal AI Operator</title>
-  <link rel="stylesheet" href="/css/app.css?v=20261218-owner1" />
-  <link rel="stylesheet" href="/css/business-workspace.css?v=20261218-owner1" />
+  <link rel="stylesheet" href="/css/app.css?v=20261218-owner2" />
+  <link rel="stylesheet" href="/css/business-workspace.css?v=20261218-owner2" />
 </head>
 <body>
   <div class="app-shell">
     <aside class="sidebar">
       <div class="brand"><div class="brand-mark">A<span>.</span></div><div><strong>ARCHER</strong><small>PERSONAL AI OPERATOR</small></div></div>
       <nav class="nav" aria-label="Main navigation">
-        <span class="nav-group-label">Overview</span>
         <button class="nav-link active" data-view="archer" aria-current="page"><span class="nav-icon" aria-hidden="true">◉</span> Conversation</button>
-        <button class="nav-link" data-view="dashboard"><span class="nav-icon" aria-hidden="true">▤</span> Business overview</button>
+        <button class="nav-link" data-view="developer"><span class="nav-icon" aria-hidden="true">▦</span> Work</button>
         <button class="nav-link" data-view="inbox"><span class="nav-icon" aria-hidden="true">✉</span> Inbox <span id="inboxNavCount" class="inbox-nav-count hidden">0</span></button>
-        <button class="nav-link" data-view="attention"><span class="nav-icon" aria-hidden="true">◇</span> Needs attention <span id="attentionNavCount" class="attention-nav-count hidden">0</span></button>
-        <span class="nav-group-label">Work</span>
-        <button class="nav-link" data-view="missions"><span class="nav-icon" aria-hidden="true">▦</span> Research missions</button>
-        <button class="nav-link" data-view="developer"><span class="nav-icon" aria-hidden="true">⌘</span> Development</button>
-        <button class="nav-link" data-view="social"><span class="nav-icon" aria-hidden="true">◎</span> Social media</button>
-        <span class="nav-group-label">Manage</span>
-        <button class="nav-link" data-view="operations"><span class="nav-icon" aria-hidden="true">◈</span> Operations</button>
+        <button class="nav-link" data-view="dashboard"><span class="nav-icon" aria-hidden="true">▤</span> Business</button>
         <button class="nav-link" data-view="settings"><span class="nav-icon" aria-hidden="true">⚙</span> Settings</button>
-        <button class="nav-link" data-view="activity"><span class="nav-icon" aria-hidden="true">◷</span> Activity log</button>
+        <details class="nav-more" id="moreNavigation">
+          <summary>More tools</summary>
+          <button class="nav-link" data-view="missions"><span class="nav-icon" aria-hidden="true">▦</span> Research missions</button>
+          <button class="nav-link" data-view="attention"><span class="nav-icon" aria-hidden="true">◇</span> Needs attention <span id="attentionNavCount" class="attention-nav-count hidden">0</span></button>
+          <button class="nav-link" data-view="social"><span class="nav-icon" aria-hidden="true">◎</span> Social media</button>
+          <button class="nav-link" data-view="operations"><span class="nav-icon" aria-hidden="true">◈</span> Operations</button>
+          <button class="nav-link" data-view="activity"><span class="nav-icon" aria-hidden="true">◷</span> Activity log</button>
+        </details>
       </nav>
       <div class="sidebar-bottom">
         <div class="sidebar-status"><span class="pulse-dot"></span><span id="connectionLabel">Checking local server...</span></div>
@@ -41,11 +41,7 @@
             <div class="archer-presence-column">
           <div class="archer-intro">
             <h1 id="archerTitle">Archer<span class="accent">.</span></h1>
-            <div class="owner-shortcuts" aria-label="Quick navigation">
-              <button type="button" class="button secondary" data-go-view="developer" data-scroll-to="projectObjectiveText">Assign development</button>
-              <button type="button" class="button secondary" data-go-view="missions">Research missions</button>
-              <button type="button" class="button secondary" data-go-view="dashboard" data-scroll-to="ownerSpending">Budget</button>
-            </div>
+
           </div>
           <div class="presence-stage" id="archerPresence" data-state="idle" aria-label="Archer presence indicator">
             <div class="presence-backlight"></div>
@@ -65,6 +61,10 @@
             <p id="presenceHint">Select the orb or type below to talk with Archer.</p>
           </div>
             </div>
+          <section class="owner-next-step" aria-label="Your next step">
+            <div><h2 id="ownerNextTitle">Checking your work…</h2><p id="ownerNextDetail" role="status">Loading the latest saved assignments.</p></div>
+            <button id="ownerNextButton" type="button" class="button secondary" data-go-view="developer" data-scroll-to="developmentWork">View work</button>
+          </section>
           <section class="panel archer-conversation" aria-label="Conversation with Archer">
             <div class="conversation-title"><div><h2>Conversation</h2><p>Talk, assign work, or pick up the thread.</p></div><span class="conversation-mode" id="conversationMode">TEXT READY</span></div>
             <div id="chatMessages" class="chat-messages" aria-live="off"></div>
@@ -81,8 +81,8 @@
           </div>
         </section>
         <section id="dashboardView" class="view hidden">
-          <div class="hero"><div class="hero-head"><div><h1>Business overview</h1><p>Revenue, spending, current work and your next decisions.</p></div><button type="button" class="button secondary" id="overviewRefresh">Refresh numbers</button></div></div>
-          <div class="workspace-tools overview-toolbar"><label>Cash report month (UTC)<input id="businessMonth" type="month" /></label><div class="owner-shortcuts"><button type="button" class="button secondary" data-go-view="dashboard" data-scroll-to="cashRecords">Record cash</button><button type="button" class="button secondary" data-go-view="developer" data-scroll-to="developmentWork">Review development</button><button type="button" class="button secondary" data-go-view="dashboard" data-scroll-to="usageDetails">Usage details</button></div></div>
+          <div class="hero"><div class="hero-head"><div><h1>Business</h1><p>Revenue, spending and your next decisions.</p></div><button type="button" class="button secondary" id="overviewRefresh">Refresh numbers</button></div></div>
+          <div class="workspace-tools overview-toolbar"><label>Cash report month (UTC)<input id="businessMonth" type="month" /></label><div class="owner-shortcuts"><button type="button" class="button secondary" data-go-view="dashboard" data-scroll-to="cashRecords">Record cash</button><button type="button" class="button secondary" data-go-view="developer" data-scroll-to="developmentWork">Review development</button><button type="button" class="button secondary" data-go-view="dashboard" data-scroll-to="usageDetails">AI usage</button><button type="button" class="button secondary" data-go-view="social">Social media</button></div></div>
           <div class="stats">
             <div class="stat"><span class="stat-label">RECORDED REVENUE</span><strong id="businessRevenue">—</strong><small>Manual cash records · USD</small></div>
             <div class="stat"><span class="stat-label">RECORDED EXPENSES</span><strong id="businessExpense">—</strong><small>Manual cash records · USD</small></div>
@@ -209,7 +209,7 @@
           <section class="panel workspace-panel"><div class="panel-header"><div><h2>Latest research</h2><p>Saved reports from Archer's social media launch mission</p></div><button class="button secondary" type="button" data-go-view="missions">Mission Control</button></div><div class="workspace-body"><p id="socialMissionStatus">No mission prepared.</p><div id="socialReports"></div><p class="workspace-help">Tell Archer “prepare social media business” in conversation, then “start social media research” when ready to authorize AI calls.</p></div></section>
         </section>
         <section id="settingsView" class="view hidden">
-          <div class="hero"><h1>Settings</h1><p>Voice, display and privacy preferences.</p></div>
+          <div class="hero"><h1>Settings</h1><p>Voice, display and privacy preferences.</p><div class="owner-shortcuts"><button type="button" class="button secondary" data-go-view="dashboard" data-scroll-to="ownerSpending">AI spending limits</button><button type="button" class="button secondary" data-go-view="operations">Schedules and phone alerts</button></div></div>
           <section class="panel workspace-panel"><div class="panel-header"><div><h2>Voice and conversation</h2><p>Existing wake word, voice and speech controls.</p></div></div>            <div class="voice-preferences">
               <label class="voice-toggle"><input type="checkbox" id="voiceHandsFreeToggle" /> Hands-free</label>
               <label class="voice-toggle"><input type="checkbox" id="voiceWakeToggle" /> Say “Hey Archer” to wake</label>
@@ -343,7 +343,7 @@
         </section>
         <section id="missionsView" class="view hidden">
           <div class="hero">
-            <div class="hero-head"><div><h1>Research missions</h1><p>Assign research, review results, and authorize bounded automatic work.</p></div><button id="newMissionButton" class="button primary">New research mission</button></div>
+            <div class="hero-head"><div><h1>Research</h1><p>Assign research and review results.</p><div class="work-section-tabs" aria-label="Work type"><button type="button" data-go-view="developer">Development</button><span aria-current="page">Research</span></div></div><button id="newMissionButton" class="button primary">New research mission</button></div>
           </div>
           <div class="stats">
             <div class="stat"><span class="stat-label">TOTAL MISSIONS</span><strong id="statMissions">0</strong><small>Tracked objectives</small></div>
@@ -366,8 +366,9 @@
           </div>
         </section>
         <section id="developerView" class="view hidden" aria-labelledby="developerHeading">
-          <div class="hero"><h1 id="developerHeading">Development</h1>
-            <p>Select a project, assign a result, and review completed work before release.</p>
+          <div class="hero"><h1 id="developerHeading">Work</h1>
+            <p>Give Archer a goal, check progress, or review finished work.</p>
+            <div class="work-section-tabs" aria-label="Work type"><span aria-current="page">Development</span><button type="button" data-go-view="missions">Research</button></div>
             <div class="owner-shortcuts"><button class="button primary" type="button" data-go-view="developer" data-scroll-to="projectObjectiveText">New assignment</button><button class="button secondary" type="button" data-go-view="developer" data-scroll-to="developmentWork">Current work</button><button class="button secondary" type="button" data-go-view="developer" data-scroll-to="savedAssignments">Saved assignments</button><button class="button secondary" type="button" data-go-view="developer" data-scroll-to="developmentSettings">Project settings</button></div></div>
           <section class="panel dev-project-panel" aria-labelledby="projectRegistryHeading">
             <div class="panel-header"><div><h2 id="projectRegistryHeading">Project</h2><p>Choose the application or business.</p></div><button id="developmentRefreshButton" class="button secondary" type="button">Refresh</button></div>
@@ -696,6 +697,7 @@
                 <section id="inboxView" class="view hidden" aria-labelledby="inboxTitle">
           <div class="hero"><div class="eyebrow">ONE OPERATOR · ONE EVENT INBOX <span class="eyebrow-line"></span></div>
             <h1 id="inboxTitle">Inbox<span class="accent">.</span></h1>
+            <div class="owner-shortcuts"><button type="button" class="button secondary" data-go-view="attention">Work that needs attention</button></div>
             <p>A shared source for future phone and iPhone alerts. For now this is local-only — no messages are sent from this page.</p>
           </div>
           <section class="panel">
@@ -738,7 +740,7 @@
   </div>
   <dialog id="missionDialog" class="modal"><form id="missionForm" method="dialog"><div class="modal-head"><div class="eyebrow">NEW OBJECTIVE</div><h2>Assign a mission</h2><p>Tell Archer what success looks like.</p></div><label for="missionTitle">Mission name</label><input id="missionTitle" maxlength="100" required minlength="3" placeholder="Build $1,000/month in recurring revenue" /><label for="missionObjective">Objective</label><textarea id="missionObjective" maxlength="3000" minlength="10" required rows="5" placeholder="Research, compare, and validate business opportunities that could generate recurring revenue. Prioritize real customer demand and practical execution."></textarea><div class="modal-actions"><button type="button" class="button secondary" id="cancelMission">Cancel</button><button class="button primary" type="submit">Create Mission</button></div></form></dialog>
   <script src="/js/mission-voice.js" defer></script>
-  <script src="/js/app.js?v=20261218-owner1" defer></script>
+  <script src="/js/app.js?v=20261218-owner2" defer></script>
   <script src="/js/archer-home.js?v=20261122-half-second-pause1" defer></script>
    <script src="/js/desktop-voice.js?v=20261120-native1" defer></script>
   <script src="/js/realtime-voice.js" defer></script>
@@ -747,7 +749,7 @@
   <script src="/js/operator-context.js" defer></script>
   <script src="/js/spending.js" defer></script>
   <script src="/js/coding.js" defer></script>
-  <script src="/js/development-batches.js?v=20261218-owner1" defer></script>
+  <script src="/js/development-batches.js?v=20261218-owner2" defer></script>
   <script src="/js/communications.js" defer></script>
   <script src="/js/inbox.js" defer></script>
   <script src="/js/mobile-drafts.js" defer></script>
