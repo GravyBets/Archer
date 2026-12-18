@@ -267,6 +267,26 @@ sudo install -m 0700 -o root -g root setup/approved-release.py /usr/local/lib/ar
 sudo install -m 0600 -o root -g root setup/geoshift-activation-readiness.py /usr/local/lib/archer-release/
 ```
 
+Before the first controlled release, install this **exact, independently
+reviewed** root-owned start condition on both existing units. It does not
+restart either service or grant Archer permission to change service settings.
+Review any existing overrides first; do not overwrite an unrelated file.
+
+```bash
+for unit in archer-core.service archer-private-gateway.service; do
+  sudo install -d -m 0755 -o root -g root "/etc/systemd/system/${unit}.d"
+  printf '%s\n' '[Unit]' 'ConditionPathExists=!/opt/archer/.release-start-blocked' |
+    sudo install -m 0644 -o root -g root /dev/stdin "/etc/systemd/system/${unit}.d/90-archer-release-guard.conf"
+done
+sudo systemctl daemon-reload
+```
+
+The controller requires this exact drop-in to be loaded, with no other
+overrides or pending daemon reload. The original cold-staging readiness
+script deliberately rejects all overrides; use its original cold-staging
+checks before enabling this release pilot, not as a post-release acceptance
+test. Do not install an override from an unreviewed candidate.
+
 Create a **third**, separate fine-grained GitHub token for GravyBets/Archer,
 Actions read only (and GitHub's implicit metadata read). No Contents write,
 pull request write, workflow write, admin or deploy access. Store it only in
@@ -301,8 +321,12 @@ configs, credentials, network settings, provider budgets, state or usage
 ledgers. It checks quiet state before/after stopping the two services and
 requires paid AI paused. It takes a fresh local encrypted restic snapshot
 and verifies a separate restore byte-for-byte, then replaces the two published
-directories while both services are stopped. It starts core then gateway and
-checks health and exact loopback listeners. Previous code remains under
+directories while both services are stopped. The controller flushes the
+candidate files to disk before moving live code and durably blocks both
+systemd units from starting during the directory transition. The block is
+removed only after both installed source identities match the approved
+commit. It starts core then gateway and checks health and exact loopback
+listeners. Previous code remains under
 `/opt/archer/.release-<commit>/previous-*`. A normal failed backup/install/health
 check attempts to restore previous code and restart both services; **never**
 restore prior usage/state automatically, since that could lose spending records
@@ -313,8 +337,14 @@ a functional acceptance test.
 Important limits: this is a first owner-operated release pilot, not an automatic
 merge, unattended deployment, signed release attestation, remote update API,
 or power-failure-atomic multi-directory switch. A root-controlled transaction
-marker remains after incomplete recovery, abrupt kill or power loss.
-Do not enable paid AI or begin another release until resolved. If interruption
+marker remains after incomplete recovery, abrupt kill or power loss. The
+persistent start condition prevents a mid-swap reboot from starting a mixed
+or partially installed pair. After a complete pair is in place but before
+health checks finish, a reboot can start that complete, owner-approved pair;
+it has not yet passed acceptance. A mid-swap failure requires owner-operated
+recovery, not an automatic boot-time recovery. Do not manually remove the
+start block or transaction marker. Do not enable paid AI or begin another
+release until resolved. If interruption
 occurs before commit, use:
 
 ```bash
