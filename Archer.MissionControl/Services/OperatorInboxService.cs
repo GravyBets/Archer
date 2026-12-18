@@ -23,6 +23,7 @@ public sealed class OperatorInboxService(JsonFileStore store)
         // Avoid unnecessary disk writes in the ordinary no-change case.
         var needsSync = await store.ReadAsync(state =>
         {
+            if (CompanionBridge.WorkNoticesNeedSync(state)) return true;
             var known = state.Notifications.Select(x => x.SourceKey)
                 .ToHashSet(StringComparer.Ordinal);
             if (state.WebsiteIncidents.Take(100)
@@ -49,6 +50,7 @@ public sealed class OperatorInboxService(JsonFileStore store)
         await store.UpdateAsync(state =>
         {
             var now = DateTimeOffset.UtcNow;
+            CompanionBridge.SyncWorkNotices(state, now);
             var known = state.Notifications.Select(x => x.SourceKey)
                 .ToHashSet(StringComparer.Ordinal);
 
@@ -181,3 +183,4 @@ public sealed class OperatorInboxWorker(
         }
     }
 }
+
