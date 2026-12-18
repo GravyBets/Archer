@@ -525,9 +525,11 @@ Check(!ProjectPolicy.NewSourceAllowed(selfProfile, SelfDevelopmentPolicy.Root + 
 var selfState = new ArcherState();
 Check(SelfDevelopmentReview.Audit(selfState).Any(f => f.Status == "Setup required"), "unregistered self-project is reported");
 selfState.Projects.Add(selfProfile);
+var selfObjective = new ProjectObjective { Description = "Pilot", PlanningState = "Batch created" };
+selfProfile.Objectives.Add(selfObjective);
 var selfBatch = new DevelopmentBatch
 {
-    ProjectId = selfProfile.Id,
+    ProjectId = selfProfile.Id, ObjectiveId = selfObjective.Id, DeliverableStatus = "Evidence checked",
     Cumulative = true,
     WorkspaceBaseBranch = "main",
     WorkspaceBranch = "archer/draft-test",
@@ -536,7 +538,7 @@ var selfBatch = new DevelopmentBatch
     WorkspacePullRequestNumber = 123,
     Tasks = [new DevelopmentTask { Status = "Verified", Proposal = new CodeProposal
     {
-        Repository = selfProfile.Repository, PublishedHeadSha = new string('b',40),
+        Repository = selfProfile.Repository, WorkspaceDraft = true, PublishedHeadSha = new string('b',40),
         BranchName = "archer/draft-test", BaseBranch = "main", PullRequestNumber = 123,
         Files = [new CodeProposalFile { Path = SelfDevelopmentPolicy.PilotPaths[0] }]
     } }]
@@ -544,6 +546,23 @@ var selfBatch = new DevelopmentBatch
 selfState.DevelopmentBatches.Add(selfBatch);
 var candidate = SelfDevelopmentReview.TryCandidate(selfProfile, selfBatch);
 Check(candidate is not null && candidate.BaselineSha == new string('a',40) && candidate.HeadSha == new string('b',40), "candidate retains immutable source baseline and draft head");
+using (var diff = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(new
+{
+    status = "ahead", base_commit = new { sha = candidate!.BaselineSha },
+    merge_base_commit = new { sha = candidate.BaselineSha },
+    files = new[] { new { filename = candidate.Files[0], status = "modified" } }
+})))
+    Check(SelfDevelopmentReview.MatchesExactDiff(candidate!, diff.RootElement), "exact immutable modified pilot file passes");
+using (var diff = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(new
+{
+    status = "ahead", base_commit = new { sha = candidate!.BaselineSha },
+    merge_base_commit = new { sha = candidate.BaselineSha },
+    files = new[] { new { filename = "Archer.MissionControl/Program.cs", status = "modified" } }
+})))
+    Check(!SelfDevelopmentReview.MatchesExactDiff(candidate!, diff.RootElement), "actual protected diff fails despite recorded safe file");
+selfBatch.DeliverableStatus = "Not assessed";
+Check(SelfDevelopmentReview.TryCandidate(selfProfile, selfBatch) is null, "CI alone is not candidate evidence");
+selfBatch.DeliverableStatus = "Evidence checked";
 selfBatch.Armed = true;
 Check(SelfDevelopmentReview.TryCandidate(selfProfile, selfBatch) is null, "running self-work cannot be handed off");
 selfBatch.Armed = false;
@@ -738,6 +757,37 @@ Check(CompanionBridge.VerifiedReviewUrl(selfPhoneProject, phoneObjective, [phone
     "protected self-development does not bypass additional candidate-review gate on phone");
 
 
+
+// A review notice is durable, not repeated when the Inbox prunes it.
+CompanionBridge.SyncWorkNotices(phoneOverviewState, now);
+Check(phoneOverviewState.Notifications.Count == 1 && CompanionBridge.WorkSummary(phoneOverviewState).Contains("1 ready for review"), "ready work becomes one actionable inbox notice");
+CompanionBridge.SyncWorkNotices(phoneOverviewState, now);
+Check(phoneOverviewState.Notifications.Count == 1, "repeated worker sync cannot duplicate notice");
+phoneOverviewState.Notifications.Clear();
+CompanionBridge.SyncWorkNotices(phoneOverviewState, now);
+Check(phoneOverviewState.Notifications.Count == 0, "pruning does not regenerate historical ready notice");
+phoneBatch.Cumulative = true;
+phoneBatch.WorkspacePullRequestNumber = 42;
+phoneBatch.WorkspaceHeadSha = new string('b',40);
+phoneBatch.WorkspaceBranch = "archer/draft-phone";
+phoneBatch.WorkspaceBaseBranch = "master";
+phoneBatch.Tasks[1].Proposal = new CodeProposal { Repository = phoneProject.Repository, WorkspaceDraft = true,
+    PublishedHeadSha = phoneBatch.WorkspaceHeadSha, BranchName = phoneBatch.WorkspaceBranch,
+    BaseBranch = "master", PullRequestNumber = 42 };
+var phoneCandidate = CompanionBridge.Reviewable(phoneOverviewState, phoneProject, phoneObjective);
+Check(phoneCandidate is not null, "only exact verified ready GeoShift draft is eligible for local acceptance");
+var phoneAccept = new CompanionBridge.ReviewRequest(phoneProject.Id, phoneObjective.Id, phoneBatch.Id, phoneBatch.WorkspaceHeadSha, true);
+Check(!CompanionBridge.Matches(phoneCandidate, phoneAccept with { ExpectedHeadSha = new string('a',40) }) &&
+    !CompanionBridge.Matches(phoneCandidate, phoneAccept with { Confirm = false }), "changed head or missing owner confirmation fails");
+CompanionBridge.SyncWorkNotices(phoneOverviewState, now);
+Check(CompanionBridge.AcceptReview(phoneOverviewState, phoneProject, phoneAccept, now), "acceptance records completed objective after exact verification");
+Check(!CompanionBridge.AcceptReview(phoneOverviewState, phoneProject, phoneAccept, now) &&
+    phoneOverviewState.Notifications.All(n => n.ResolvedAtUtc is not null), "local acceptance is not repeatable and resolves review alert");
+phoneOverviewState.BusinessWorkspace.DailyReports.Add(new DailyBusinessReport("2026-12-18", now, new string('x', 7000)));
+var dailyView = System.Text.Json.JsonSerializer.SerializeToElement(CompanionBridge.Overview(phoneOverviewState),
+    new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+Check(dailyView.GetProperty("latestDailyReport").GetProperty("text").GetString()!.Length == 6000, "phone briefing bounded");
+Check(!CompanionBridge.ReviewsEnabled && dailyView.GetProperty("assignments")[0].GetProperty("reviewCandidate").ValueKind == System.Text.Json.JsonValueKind.Null, "review opt-in off by default");
 
 // A real owner spoke "Geo Shift" to the landing-page microphone. GeoShift
 // exists in GitHub but had not been registered in Archer's local state.
@@ -1390,3 +1440,4 @@ sealed class FakeSandboxArchive(string repository) : HttpMessageHandler
         return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
     }
 }
+
