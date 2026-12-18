@@ -39,11 +39,32 @@
     </section>
     <section id="workspace" hidden>
       <nav aria-label="Workspace">
-        <button data-tab="chat" aria-selected="true">Conversation</button>
+        <button data-tab="today" aria-selected="true">Today</button>
+        <button data-tab="chat" aria-selected="false">Chat</button>
         <button data-tab="work" aria-selected="false">Work <span id="work-count" class="nav-count" hidden></span></button>
         <button data-tab="inbox" aria-selected="false">Inbox <span id="inbox-count" class="nav-count" hidden></span></button>
       </nav>
-      <section id="chat" class="tab">
+      <section id="today" class="tab">
+        <div class="today-head"><h2>Today</h2><p id="today-time" class="muted" role="status">Loading current records…</p></div>
+        <div id="today-content" hidden>
+          <section class="panel today-action">
+            <h3 id="today-action"></h3>
+            <p id="today-detail" class="muted"></p>
+            <button id="today-open" class="secondary" type="button">View work</button>
+          </section>
+          <div class="today-metrics">
+            <div class="panel today-metric"><span>Research steps · 24h</span><strong id="today-completed">—</strong></div>
+            <div class="panel today-metric"><span>Running / queued</span><strong id="today-running">—</strong></div>
+            <div class="panel today-metric"><span>AI estimate · 24h</span><strong id="today-cost">—</strong><small id="today-cost-note"></small></div>
+            <div class="panel today-metric"><span>Recorded revenue · UTC month</span><strong id="today-revenue">—</strong><small id="today-expense"></small></div>
+          </div>
+          <h2>Needs your decision</h2><div id="today-decisions"></div>
+          <h2>In progress</h2><div id="today-active"></div>
+          <h2>Up next</h2><p id="today-queue" class="muted"></p><div id="today-backlog"></div>
+          <p class="note">Recorded work and cash; estimates are not provider bills. A verified draft is not a production release.</p>
+        </div>
+      </section>
+      <section id="chat" class="tab" hidden>
         <h2 class="sr-only">Conversation</h2>
         <div id="messages" class="messages" role="log" aria-live="polite"></div>
         <div id="pending" class="panel" hidden>
