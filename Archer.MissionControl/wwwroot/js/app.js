@@ -513,8 +513,58 @@ async function refreshOwnerNumbers() {
   finally { button.disabled = false; }
 }
 $('overviewRefresh').addEventListener('click', refreshOwnerNumbers);
+let todayLoading = false, todayLastFetch = 0;
+function todayMoney(value, decimals = 2) {
+  return typeof value === 'number' && Number.isFinite(value) ? '$' + value.toFixed(decimals) : 'Not recorded';
+}
+function todayList(id, items, empty) {
+  const container = $(id); container.replaceChildren();
+  if (!items.length) { const p = document.createElement('p'); p.className = 'today-empty'; p.textContent = empty; container.append(p); return; }
+  for (const item of items) {
+    const row = document.createElement('div'); row.className = 'today-work-item';
+    const label = document.createElement('strong'); label.textContent = item.project;
+    const title = document.createElement('p'); title.textContent = item.title;
+    const status = document.createElement('small'); status.textContent = item.status + (item.total > 0 ? ' · ' + item.verified + ' of ' + item.total + ' steps' : '');
+    row.append(label, title, status);
+    const button = document.createElement('button'); button.type = 'button'; button.className = 'button secondary';
+    button.textContent = 'Open'; button.dataset.goView = item.destination === 'research' ? 'missions' : 'developer';
+    if (item.destination === 'research') { button.dataset.missionId = item.id; button.dataset.scrollTo = 'missionDetail'; }
+    else { button.dataset.scrollTo = 'developmentWork'; button.dataset.projectId = item.projectId || ''; }
+    row.append(button); container.append(row);
+  }
+}
+function renderToday(d) {
+  if (!d || !Array.isArray(d.active) || !Array.isArray(d.decisions) || !Array.isArray(d.backlog)) throw Error('Invalid summary');
+  $('todayStatus').textContent = 'Updated ' + humanDate(d.asOfUtc) + ' · private server';
+  $('todayCompleted').textContent = d.researchCompleted24Hours;
+  $('todayRunning').textContent = d.activeCount + ' / ' + d.queuedCount;
+  $('todayAiCost').textContent = typeof d.estimatedAi24HoursUsd === 'number' ? todayMoney(d.estimatedAi24HoursUsd, 4) : 'Unknown';
+  $('todayAiNote').textContent = d.unpricedAi24Hours > 0 ? d.unpricedAi24Hours + ' unpriced requests not counted' : 'Local estimates, not an invoice';
+  $('todayRevenue').textContent = todayMoney(d.recordedRevenueUsd);
+  $('todayExpenses').textContent = 'Expenses: ' + todayMoney(d.recordedExpensesUsd) + ' · ' + d.cashMonthUtc;
+  $('todayAction').textContent = d.recommendedAction;
+  $('todayActionDetail').textContent = d.reviewCount + ' to review · ' + d.blockedCount + ' blocked · ' + d.alertCount + ' open alerts';
+  const button = $('todayActionButton');
+  const target = d.unresolvedMessages > 0 ? 'archer' : d.reviewCount || d.blockedCount ? (d.decisions[0]?.destination === 'research' ? 'missions' : 'developer') : d.alertCount ? 'inbox' : 'developer';
+  button.textContent = target === 'archer' ? 'Open conversation' : target === 'inbox' ? 'Open inbox' : target === 'missions' ? 'Open research' : 'View work';
+  button.dataset.goView = target; button.dataset.scrollTo = target === 'developer' ? 'developmentWork' : '';
+  $('todayDecisionsCount').textContent = d.reviewCount + ' review · ' + d.blockedCount + ' blocked · ' + d.alertCount + ' inbox alerts';
+  $('todayBacklogCount').textContent = d.queuedCount + ' authorized queue · ' + d.savedCount + ' saved or waiting';
+  todayList('todayActive',d.active,'No currently running assignments.');
+  todayList('todayDecisions',d.decisions,'No recorded work decisions waiting.');
+  todayList('todayBacklog',d.backlog,'No saved or queued work.');
+  $('todayContent').hidden = false;
+}
+async function refreshToday() {
+  if (todayLoading) return;
+  todayLoading = true; todayLastFetch = Date.now(); $('todayRefresh').disabled = true;
+  try { renderToday(await api('/api/today')); }
+  catch { $('todayContent').hidden = true; $('todayStatus').textContent = 'Could not load current records. Try Refresh.'; }
+  finally { todayLoading = false; $('todayRefresh').disabled = false; }
+}
+$('todayRefresh').addEventListener('click', refreshToday);
 function showView(view) {
-  const allowed = ['archer', 'dashboard', 'missions', 'developer', 'social', 'settings', 'operations', 'inbox', 'attention', 'activity'];
+  const allowed = ['today', 'archer', 'dashboard', 'missions', 'developer', 'social', 'settings', 'operations', 'inbox', 'attention', 'activity'];
   if (!allowed.includes(view)) view = 'archer';
   const returning = view === 'archer' && $('archerView').classList.contains('hidden');
   if (view !== 'archer') window.ArcherPresence?.stopListening();
@@ -529,7 +579,8 @@ function showView(view) {
   if (activeLink?.closest('#moreNavigation')) $('moreNavigation').open = true;
   window.scrollTo(0, 0);
   if (view === 'dashboard') refreshOwnerNumbers();
-  $('breadcrumb').textContent = ({ archer: 'CONVERSATION', dashboard: 'BUSINESS OVERVIEW', missions: 'RESEARCH MISSIONS', developer: 'DEVELOPMENT', social: 'SOCIAL MEDIA', settings: 'SETTINGS', operations: 'OPERATIONS', inbox: 'INBOX', attention: 'NEEDS ATTENTION', activity: 'ACTIVITY LOG' })[view];
+  if (view === 'today') void refreshToday();
+  $('breadcrumb').textContent = ({ today: 'TODAY', archer: 'CONVERSATION', dashboard: 'BUSINESS OVERVIEW', missions: 'RESEARCH MISSIONS', developer: 'DEVELOPMENT', social: 'SOCIAL MEDIA', settings: 'SETTINGS', operations: 'OPERATIONS', inbox: 'INBOX', attention: 'NEEDS ATTENTION', activity: 'ACTIVITY LOG' })[view];
   if (returning) window.ArcherPresence?.returnToConversation?.();
   if (view === 'operations' || view === 'archer' || view === 'settings')
     window.OperatorContext?.refresh().catch(error => console.warn('Context refresh failed:', error.message));
@@ -810,6 +861,7 @@ refresh().catch(error => {
 window.setInterval(() => {
   if (appState.busy) return;
   if (document.hidden) return;
+  if (!$('todayView').classList.contains('hidden') && Date.now() - todayLastFetch >= 45000) void refreshToday();
   const running = Boolean(activeMissionProgress(appState.data.missions));
   if (running || (appState.data.researchSchedules || []).some(s => s.enabled)) {
     refresh().catch(error => console.warn('Archer refresh failed:', error.message));
@@ -820,3 +872,4 @@ window.setInterval(() => {
       .catch(error => console.warn('Development pulse refresh failed:', error.message));
   }
 }, 5000);
+
