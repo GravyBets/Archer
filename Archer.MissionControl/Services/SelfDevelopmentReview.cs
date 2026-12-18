@@ -1,4 +1,5 @@
 using Archer.MissionControl.Domain;
+using System.Text.Json;
 
 namespace Archer.MissionControl.Services;
 
@@ -30,21 +31,45 @@ public static class SelfDevelopmentReview
         return findings;
     }
 
+    // Validate the actual immutable GitHub comparison, not model-generated file metadata.
+    public static bool MatchesExactDiff(Candidate candidate, JsonElement diff)
+    {
+        try
+        {
+            if (diff.GetProperty("status").GetString() != "ahead" ||
+                diff.GetProperty("base_commit").GetProperty("sha").GetString() != candidate.BaselineSha ||
+                diff.GetProperty("merge_base_commit").GetProperty("sha").GetString() != candidate.BaselineSha)
+                return false;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var file in diff.GetProperty("files").EnumerateArray())
+            {
+                var path = file.GetProperty("filename").GetString();
+                if (path is null || file.GetProperty("status").GetString() != "modified" ||
+                    !seen.Add(path) || !SelfDevelopmentPolicy.CanEdit(candidate.Repository, path) ||
+                    !candidate.Files.Contains(path, StringComparer.Ordinal)) return false;
+            }
+            return seen.Count > 0 && seen.SetEquals(candidate.Files);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or KeyNotFoundException) { return false; }
+    }
+
     public static Candidate? TryCandidate(ManagedProject project, DevelopmentBatch batch)
     {
         if (!SelfDevelopmentPolicy.IsSelf(project.Repository) || !SelfDevelopmentPolicy.Configured(project) ||
-            batch.ProjectId != project.Id || batch.Armed || !batch.Cumulative ||
+            batch.ProjectId != project.Id || batch.Armed || !batch.Cumulative || batch.DeliverableStatus != "Evidence checked" ||
+            batch.WorkspaceBranch?.StartsWith("archer/draft-", StringComparison.Ordinal) != true ||
             batch.Tasks.Count == 0 || batch.Tasks.Any(t => t.Status != "Verified" || t.Proposal is null) ||
             !SandboxPolicy.IsHead(batch.WorkspaceOriginalBaseCommitSha) ||
             !SandboxPolicy.IsHead(batch.WorkspaceHeadSha) ||
             batch.WorkspacePullRequestNumber is not > 0 || batch.WorkspaceBaseBranch != "main")
             return null;
-        if (batch.ObjectiveId is { } id && project.Objectives.Any(o => o.Id == id &&
-            o.Continuous && o.PlanningState is ("Delegated" or "Planning" or "Batch created" or "Reassessment queued")))
+        if (batch.ObjectiveId is not { } id || !project.Objectives.Any(o => o.Id == id &&
+            o.PlanningState is not ("Delegated" or "Planning" or "Reassessment queued") &&
+            (!o.Continuous || o.PlanningState != "Batch created")))
             return null;
         var last = batch.Tasks.Last().Proposal!;
         if (batch.Tasks.Any(t => !SelfDevelopmentPolicy.IsSelf(t.Proposal!.Repository) ||
-                t.Proposal.PullRequestNumber != batch.WorkspacePullRequestNumber ||
+                !t.Proposal.WorkspaceDraft || t.Proposal.PullRequestNumber != batch.WorkspacePullRequestNumber ||
                 t.Proposal.BranchName != batch.WorkspaceBranch ||
                 !SandboxPolicy.IsHead(t.Proposal.PublishedHeadSha)) ||
             last.PublishedHeadSha != batch.WorkspaceHeadSha || last.BaseBranch != batch.WorkspaceBaseBranch)
@@ -67,3 +92,4 @@ public static class SelfDevelopmentReview
             "Review exact diff and CI; keep the currently installed known-good package and state backup. Baseline is a source reference, not proof of the running version. Owner merge, package verification and deployment are separate.");
     }
 }
+
