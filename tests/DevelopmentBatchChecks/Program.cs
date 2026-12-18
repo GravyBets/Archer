@@ -151,6 +151,27 @@ validPlan.Tasks[0].Paths = ["GeoShift.Core/Services/KmlConverter.cs"];
 try { ProjectPolicy.ValidatePlan(validPlan, ["src/components/Map.tsx"]); throw new Exception("Cross-project plan accepted"); }
 catch (InvalidOperationException) { Console.WriteLine("PASS: cross-project plan refused"); }
 
+// Safe, actionable planning outcomes never turn a non-action into a coding batch.
+string PlanningReason(ProjectPlanDraft? proposed, bool reassessment = false)
+{
+    try
+    {
+        ProjectPolicy.ValidatePlanningOutcome(proposed, ["src/components/Map.tsx"], other,
+            "Improve display", null, reassessment);
+        return "accepted";
+    }
+    catch (DevelopmentPlanningException ex) { return ex.Reason; }
+}
+Check(PlanningReason(validPlan) == "plan-bounds", "out-of-scope path gets a safe specific planning diagnostic");
+Check(PlanningReason(null) == "invalid-plan", "missing structured plan gets a safe diagnostic");
+var noChangePlan = new ProjectPlanDraft { Disposition = "review", Summary = "No further work", Tasks = [] };
+Check(PlanningReason(noChangePlan) == "no-change", "first-cycle no-change plan cannot create a draft");
+Check(PlanningReason(noChangePlan, true) == "accepted", "verified reassessment may recommend review without creating tasks");
+noChangePlan.Disposition = "blocked";
+Check(PlanningReason(noChangePlan) == "out-of-scope", "first-cycle blocked plan explains scope failure");
+noChangePlan.Tasks.Add(new ProjectPlanTaskDraft());
+Check(PlanningReason(noChangePlan, true) == "invalid-plan", "non-action disposition with tasks is rejected");
+
 var state = new ArcherState { Projects = [geo, other] };
 var queuedGeo = new DevelopmentBatch { ProjectId = geo.Id, Armed = true, ExpiresAtUtc = now.AddHours(1), Tasks = [new DevelopmentTask()] };
 var queuedOther = new DevelopmentBatch { ProjectId = other.Id, Armed = true, ExpiresAtUtc = now.AddHours(1), Tasks = [new DevelopmentTask()] };
@@ -176,6 +197,38 @@ dependent.ResumeDelegationAfterRestart = true;
 Check(ProjectPolicy.CanPlanDelegated(other, dependent, now), "accepted prerequisites unlock delegated planning");
 Check(ProjectPolicy.ClaimDelegated(other, dependent, now), "delegated planning reserves exactly one attempt");
 Check(!ProjectPolicy.ClaimDelegated(other, dependent, now), "repeated planning claim refused");
+// Simulate separate persisted snapshots: cancellation, expiry, changed scope, or
+// an existing batch must not send a paid stale initial plan or save its tasks.
+var originalProject = System.Text.Json.JsonSerializer.Deserialize<ManagedProject>(
+    System.Text.Json.JsonSerializer.Serialize(other))!;
+var originalObjective = originalProject.Objectives.Single(o => o.Id == dependent.Id);
+var planningState = new ArcherState { Projects = [other] };
+Check(ProjectPolicy.MayContinueInitialPlanning(planningState, other, dependent, originalProject, originalObjective, now),
+    "claimed planning may continue while authorization remains current");
+Check(!ProjectPolicy.MayContinueInitialPlanning(planningState, other, dependent, originalProject, originalObjective, now.AddHours(2)),
+    "expired planning claim stops before paid dispatch");
+other.Paused = true;
+Check(!ProjectPolicy.MayContinueInitialPlanning(planningState, other, dependent, originalProject, originalObjective, now),
+    "project pause stops before paid dispatch");
+other.Paused = false;
+dependent.PlanningState = "Not delegated";
+Check(!ProjectPolicy.SameInitialPlanningClaim(dependent, originalObjective), "canceled claim cannot be overwritten by stale outcome");
+dependent.PlanningState = "Planning";
+dependent.DelegatedUntilUtc = now.AddHours(2);
+Check(!ProjectPolicy.SameInitialPlanningClaim(dependent, originalObjective), "new authorization deadline cannot be overwritten by old outcome");
+dependent.DelegatedUntilUtc = originalObjective.DelegatedUntilUtc;
+other.SourceRoots.Add("new-scope");
+Check(!ProjectPolicy.MayContinueInitialPlanning(planningState, other, dependent, originalProject, originalObjective, now),
+    "changed scope stops stale planning");
+other.SourceRoots.RemoveAt(other.SourceRoots.Count - 1);
+planningState.DevelopmentBatches.Add(new DevelopmentBatch {
+    ProjectId = other.Id, ObjectiveId = dependent.Id, Armed = false
+});
+Check(!ProjectPolicy.InitialPlanningCapacityAvailable(planningState, other, dependent, now),
+    "candidate with existing batch is skipped before planning, not selected repeatedly");
+var nextObjective = new ProjectObjective { Description = "Next authorized task" };
+Check(ProjectPolicy.InitialPlanningCapacityAvailable(planningState, other, nextObjective, now),
+    "another objective remains eligible after a duplicate is skipped");
 ProjectPolicy.RecoverDelegation(dependent, now);
 Check(dependent.PlanningState == "Blocked" && dependent.DelegatedUntilUtc is null, "interrupted paid plan cannot automatically retry");
 var delegated = new ProjectObjective { PlanningState = "Delegated", DelegatedUntilUtc = now.AddHours(1), ResumeDelegationAfterRestart = true };
