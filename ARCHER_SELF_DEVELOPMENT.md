@@ -4,6 +4,8 @@ This replaces the retired scheduled self-work workflow with the same managed-pro
 
 ## Configure the pilot
 
+**Current candidate:** self-development now requires a dedicated GitHub App instead of an owner PAT. See [the App identity contract](docs/ARCHER_GITHUB_APP_SELF_DEVELOPMENT.md). The legacy PAT setup below is historical and must not be used with this candidate; activation is pending independent branch-isolation review and a new setup helper.
+
 1. In Mission Control, open Managed projects → Archer self-development → Register protected Archer project. The preset uses GravyBets/Archer, cumulative workspaces and the fixed Archer Build workflow and required steps.
 2. Configure the normal per-repository scoped read/write tokens and project allowlists. Ensure repository branch protection and independent PR checks are active. Never grant workflow, admin or deployment permission.
 3. Set ARCHER_SELF_PROJECT_ENABLED=true and ARCHER_SELF_PROJECT_FILES to an exact comma-separated subset of:
@@ -25,3 +27,4 @@ The old GitHub scheduled self-work workflow is intentionally retired. Its histor
 ## Remaining work
 
 A live owner-configured pilot with a real model key and scoped tokens is required. Expand the self-development scope only by human-reviewed policy changes, with independent verification. Actual signed release packaging, version-aware rollback orchestration, broader repository intelligence and remote operations are separate milestones. Do not claim that Archer has autonomously modified or upgraded its running instance merely because its self-development implementation passes synthetic checks.
+
