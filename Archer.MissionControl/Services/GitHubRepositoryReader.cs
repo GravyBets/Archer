@@ -389,7 +389,7 @@ public sealed class GitHubRepositoryReader(HttpClient http)
 
         // Optional fine-grained read-only token for specifically allowed private repositories.
         // Never store in GitHub or send the credential to an AI model.
-        var token = ProjectGitHubCredentials.ForApiUrl(url, false);
+        var token = await ProjectGitHubCredentials.ForApiUrlAsync(url, false, ct);
         if (!string.IsNullOrWhiteSpace(token))
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
@@ -411,3 +411,4 @@ public sealed class GitHubRepositoryReader(HttpClient http)
         return await JsonDocument.ParseAsync(stream, cancellationToken: ct);
     }
 }
+
