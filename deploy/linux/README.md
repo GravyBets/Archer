@@ -212,6 +212,8 @@ tests; the first actual server deployment still requires owner acceptance.
 
 ### Stage A: isolated inbox-only self-development
 
+**Current candidate:** the previous PAT-based steps in Stage A are historical. Do not run the old activation helper against this version. See [the dedicated GitHub App identity contract](../../docs/ARCHER_GITHUB_APP_SELF_DEVELOPMENT.md); live activation is not included in this change.
+
 Review `ARCHER_SELF_DEVELOPMENT.md`. In Development, register the protected
 Archer project if it is not already registered; validate the fixed build profile
 and set a conservative daily coding attempt limit (e.g. two). Confirm private
@@ -395,3 +397,4 @@ Pocket reports work and saved daily briefings without any new notification provi
 The verified release bundle includes `setup/health-probe.py`. It checks the fixed loopback core and Pocket health endpoints, their unit states, and free space on the state volume; results contain only booleans and no credentials or application data. Run `python3 setup/health-probe.py` (or add `--core-only` for a deliberately inactive Pocket). A failing probe does **not** restart services, replay a paid request, delete state, or try to repair the firewall.
 
 For an owner-approved periodic monitor, install the root-owned probe at `/opt/archer/ops/health-probe.py` and its companion `archer-health-probe.service` and `archer-health-probe.timer` in `/etc/systemd/system/`; then explicitly enable the timer. It performs a local, unprivileged check every five minutes and records results in the systemd journal. It is intentionally not installed or enabled as part of staging or updating. Existing core/gateway units already have crash restart behavior; interrupted/uncertain paid work remains subject to the existing recovery rules.
+
