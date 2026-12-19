@@ -32,14 +32,18 @@ does not itself restrict refs or merges. Before any key is installed:
 1. Keep the existing classic main protection, including required pull requests,
    both independent GitHub Actions checks, up-to-date branches, no bypass,
    no force pushes, and no deletions.
-2. Add an independent active ruleset targeting only main that restricts updates
+2. Add an independent active ruleset targeting exactly main and the dedicated
+   disposable `archer-app-acceptance-base` branch that restricts updates
    to repository administrators (the owner); the self-development App must
    not be on its bypass list. Do not add a bypass to the existing classic
    protection. Verify actual rules and app installation access as the owner.
    If owner-only updates cannot be established, do not activate self-work.
-3. In a separate disposable test repository/branch, prove the app can
-   create a draft but cannot update or merge the protected base, and that
-   owner merges still require the existing CI gates. Do not test unauthorized
+3. The enrollment helper proves on the disposable acceptance branch that
+   the app can create a draft but cannot update or merge the protected base.
+   It adds a non-functional comment to a unique probe branch, creates a draft,
+   verifies the draft bot identity, makes only that probe ready to review,
+   checks that merge is denied, then closes the probe and deletes its source
+   branch. Independently verify owner merges still require the existing CI gates. Do not test unauthorized
    writing by trying to alter the real main branch.
 
 The app's private key is a high-value secret; do not expose it to an AI prompt,
@@ -72,8 +76,8 @@ actual repository inventory, narrowed grants and active main update rule
 by querying GitHub; it creates and revokes short-lived verification tokens
 but does not write the repository or change local configuration.
 
-After independent merge-denial acceptance and an encrypted verified off-host
-backup, pause AI and recurring authorizations, reconcile pending work,
+After verifying the owner-only ruleset and creating an encrypted verified
+off-host backup, pause AI and recurring authorizations, reconcile pending work,
 confirm both services are idle, then stop both services. Run the helper with
 the same numeric IDs and root-only staged PEM, replacing placeholders with
 the reviewed values:
@@ -87,7 +91,10 @@ sudo python3 setup/enable-self-development.py \
 
 The helper verifies the installed source identity, private file ownership,
 idle state, old configuration and fixed project profile. Its explicit
-`ENABLE_INBOX_APP` confirmation requires independent owner verification.
+`ENABLE_INBOX_APP` confirmation requires independent owner verification. The isolated test must
+pass before any key or environment settings are installed. It deliberately
+attempts a direct update and a merge only on the disposable branch; if either
+is allowed unexpectedly, it stops without enrollment.
 It retains root-only `/etc/archer/core.env.before-self-app`, stores the key
 under a separate root-owned service-readable directory, and does not restart
 services or authorize work. It checks the active update rule again whenever
@@ -104,7 +111,8 @@ The existing DevelopmentBatchChecks command now also runs synthetic App
 credential checks: RSA signing and claims; exact exchange URL and narrowed
 request; separate read/write cache; refresh; rejection of wrong repositories,
 permissions, expired or missing scope responses; no PAT fallback. No real
-private key or live GitHub API is used. The Python controller tests also cover the preflight's exact scope, missing rule, invalid installation, extra repository/permission and rejection of legacy owner tokens. The normal complete CI matrix and live isolated branch acceptance are still required.
+private key or live GitHub API is used. The Python controller tests also cover the preflight's exact scope, missing rule, invalid installation, extra repository/permission, rejection of legacy owner tokens and isolated
+acceptance including unexpected write success, merge success and wrong PR base. The normal complete CI matrix and live isolated branch acceptance are still required.
 
 Official references:
 - https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-json-web-token-jwt-for-a-github-app
