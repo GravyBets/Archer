@@ -45,10 +45,10 @@ does not itself restrict refs or merges. Before any key is installed:
 The app's private key is a high-value secret; do not expose it to an AI prompt,
 client, logs, repository, release artifact, or shared machine. Install it as
 root-owned, group-readable only by the core service account, mode 0640, at
-/etc/archer/self-github-app.pem with protected parent directory and an
+/etc/archer-app/self-github-app.pem with protected parent directory and an
 independent secure recovery/revocation plan.
 
-## Owner-only configuration contract (not an activation procedure)
+## Owner-only enrollment
 
 The normal protected project profile and exact inbox-only file opt-in remain
 required. No new project scope, test editing, runtime privileges or release
@@ -56,21 +56,47 @@ authority is granted. The new configuration uses:
 
     ARCHER_SELF_GITHUB_APP_ID=<numeric App ID>
     ARCHER_SELF_GITHUB_INSTALLATION_ID=<numeric installation ID>
+    ARCHER_SELF_GITHUB_RULESET_ID=<numeric active update ruleset ID>
     ARCHER_SELF_GITHUB_APP_APPROVED=true
 
 The last flag is an owner attestation after independently checking the
 installation scope and merge-denial rules; it is not live evidence. The key
 file must exist. Existing scoped Archer PAT settings and global PATs must
-remain absent; the previous PAT activation helper is superseded for this
-candidate and must not be run. Do not type credentials into Archer or chat.
+remain absent; the earlier PAT activation helper must not be run. Do not type credentials into Archer or chat.
 
-A follow-on owner-reviewed activation helper must preflight idle state,
-paused paid work, verified recoverable backup, correct app identity and
-protected file ownership, preserve existing GeoShift settings, and restore
-known-good configuration if activation fails. Release installation stays
-separate through the existing root-owned, explicitly approved controller.
-No new automated merge, installation, paid authorization, or public ingress
-is part of this change.
+The updated `setup/enable-self-development.py` is delivered in the reviewed
+Linux package alongside its state-parser dependency. Run it only from a
+hash-verified owner-approved release, never from a proposed draft. The
+`--verify-only` mode checks the App identity, single selected installation,
+actual repository inventory, narrowed grants and active main update rule
+by querying GitHub; it creates and revokes short-lived verification tokens
+but does not write the repository or change local configuration.
+
+After independent merge-denial acceptance and an encrypted verified off-host
+backup, pause AI and recurring authorizations, reconcile pending work,
+confirm both services are idle, then stop both services. Run the helper with
+the same numeric IDs and root-only staged PEM, replacing placeholders with
+the reviewed values:
+
+```bash
+sudo python3 setup/enable-self-development.py \
+  --app-id APP_ID --installation-id INSTALLATION_ID \
+  --ruleset-id RULESET_ID --key-file /private/staged/key.pem \
+  --installed-commit EXACT_INSTALLED_COMMIT
+```
+
+The helper verifies the installed source identity, private file ownership,
+idle state, old configuration and fixed project profile. Its explicit
+`ENABLE_INBOX_APP` confirmation requires independent owner verification.
+It retains root-only `/etc/archer/core.env.before-self-app`, stores the key
+under a separate root-owned service-readable directory, and does not restart
+services or authorize work. It checks the active update rule again whenever
+the core mints a fresh writer token, but cannot independently see the rule's
+bypass list. If any step fails, do not relax the checks; keep paid AI paused
+and restore the known-good setup before restarting. Keep the key in a
+secure recovery location outside the repo and remove the staged copy after
+successful enrollment. Release installation stays separate through the
+root-owned, explicitly approved controller.
 
 ## Tests
 
@@ -78,8 +104,7 @@ The existing DevelopmentBatchChecks command now also runs synthetic App
 credential checks: RSA signing and claims; exact exchange URL and narrowed
 request; separate read/write cache; refresh; rejection of wrong repositories,
 permissions, expired or missing scope responses; no PAT fallback. No real
-private key or live GitHub API is used. The normal complete CI matrix and
-live disposable-repository acceptance are still required.
+private key or live GitHub API is used. The Python controller tests also cover the preflight's exact scope, missing rule, invalid installation, extra repository/permission and rejection of legacy owner tokens. The normal complete CI matrix and live isolated branch acceptance are still required.
 
 Official references:
 - https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-json-web-token-jwt-for-a-github-app
