@@ -74,3 +74,12 @@ nav button{font-size:13px;padding:7px 3px;min-width:0}
 .today-row .status{font-size:12px;color:var(--accent)}
 .today-row .secondary{width:100%;font-size:13px}
 @media(max-width:370px){nav button{font-size:11px;padding:6px 1px}.nav-count{font-size:10px;margin-left:1px;min-width:15px;height:15px}}
+
+
+/* Short action-first cards; history remains collapsed by default. */
+.work-head,.chat-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0}
+#composer{flex-wrap:wrap}
+#assignment-mode{flex:0 0 100%}
+#assignment-mode select{width:100%;display:block;padding:12px;margin:6px 0;color:var(--text);background:var(--panel);border:1px solid var(--edge);border-radius:10px;font:inherit}
+.entry button,.assignment button{margin-top:10px;margin-right:6px}
+.assignment{scroll-margin-top:16px}
