@@ -103,7 +103,7 @@ public sealed class ProjectCiVerifier(HttpClient client)
         using var request = new HttpRequestMessage(HttpMethod.Get, Api(project) + path);
         request.Headers.UserAgent.ParseAdd("Archer-Project-CI/1.0");
         request.Headers.Accept.ParseAdd("application/vnd.github+json");
-        var token = ProjectGitHubCredentials.Scoped(project.Repository, false);
+        var token = await ProjectGitHubCredentials.ScopedReadAsync(project.Repository, ct);
         if (!string.IsNullOrWhiteSpace(token))
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var response = await client.SendAsync(request, ct);
@@ -112,4 +112,5 @@ public sealed class ProjectCiVerifier(HttpClient client)
         return JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
     }
 }
+
 

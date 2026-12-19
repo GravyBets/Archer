@@ -509,6 +509,8 @@ interruptedContinuous.PlanningState = "Reassessment queued"; interruptedContinuo
 ProjectPolicy.RecoverDelegation(interruptedContinuous, now);
 Check(interruptedContinuous.PlanningState == "Blocked", "restart without permission stops future reassessment");
 
+await GitHubAppCredentialChecks.RunAsync();
+
 // Protected self-development is a distinct opt-in, not a generic project bypass.
 var selfProfile = ProjectPolicy.Register(SelfDevelopmentPolicy.Profile());
 Environment.SetEnvironmentVariable("ARCHER_SELF_PROJECT_ENABLED", null);

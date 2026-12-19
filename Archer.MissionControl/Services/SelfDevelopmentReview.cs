@@ -18,7 +18,7 @@ public static class SelfDevelopmentReview
         if (!SelfDevelopmentPolicy.Configured(project))
             findings.Add(new("Setup required", "Explicit self-project opt-in and at least one approved pilot file are required."));
         if (!ProjectGitHubCredentials.IsConfigured(project.Repository))
-            findings.Add(new("Setup required", "Separate scoped repository credentials are required."));
+            findings.Add(new("Setup required", "Dedicated GitHub App credentials and owner-confirmed branch isolation are required; Archer owner PATs are not supported."));
         if (project.Paused) findings.Add(new("Paused", "Owner paused self-development."));
         var batches = state.DevelopmentBatches.Where(b => b.ProjectId == project.Id).ToArray();
         var blocked = batches.SelectMany(b => b.Tasks).Count(t => t.Status == "Blocked");
@@ -92,4 +92,5 @@ public static class SelfDevelopmentReview
             "Review exact diff and CI; keep the currently installed known-good package and state backup. Baseline is a source reference, not proof of the running version. Owner merge, package verification and deployment are separate.");
     }
 }
+
 

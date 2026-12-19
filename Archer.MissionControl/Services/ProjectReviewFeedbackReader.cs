@@ -100,7 +100,7 @@ public sealed class ProjectReviewFeedbackReader(HttpClient client)
             "https://api.github.com/repos/" + project.Repository + path);
         request.Headers.UserAgent.ParseAdd("Archer-Draft-Review/1.0");
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
-        var token = ProjectGitHubCredentials.Scoped(project.Repository, false);
+        var token = await ProjectGitHubCredentials.ScopedReadAsync(project.Repository, ct);
         if (string.IsNullOrWhiteSpace(token))
             throw new InvalidOperationException("Scoped GitHub read credentials are missing.");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -112,3 +112,4 @@ public sealed class ProjectReviewFeedbackReader(HttpClient client)
         return JsonDocument.Parse(text);
     }
 }
+
