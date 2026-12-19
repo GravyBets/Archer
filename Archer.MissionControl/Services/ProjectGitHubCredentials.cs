@@ -12,7 +12,7 @@ public static class ProjectGitHubCredentials
     private const string SelfRepository = "GravyBets/Archer";
     private static bool IsSelf(string repo) => string.Equals(repo, SelfRepository, StringComparison.OrdinalIgnoreCase);
     private const long SelfRepositoryId = 1459480776L;
-    private const string SelfKeyFile = "/etc/archer/self-github-app.pem";
+    private const string SelfKeyFile = "/etc/archer-app/self-github-app.pem";
     private static readonly object AppGate = new();
     private static GitHubAppInstallationTokens.Profile? activeProfile;
     private static GitHubAppInstallationTokens? activeApp;
@@ -44,13 +44,14 @@ public static class ProjectGitHubCredentials
         if (Environment.GetEnvironmentVariable("ARCHER_SELF_GITHUB_APP_APPROVED") != "true" ||
             !long.TryParse(Environment.GetEnvironmentVariable("ARCHER_SELF_GITHUB_APP_ID"), out var app) ||
             !long.TryParse(Environment.GetEnvironmentVariable("ARCHER_SELF_GITHUB_INSTALLATION_ID"), out var installation) ||
-            app <= 0 || installation <= 0 || !File.Exists(SelfKeyFile) ||
+            !long.TryParse(Environment.GetEnvironmentVariable("ARCHER_SELF_GITHUB_RULESET_ID"), out var ruleset) ||
+            app <= 0 || installation <= 0 || ruleset <= 0 || !File.Exists(SelfKeyFile) ||
             !string.IsNullOrWhiteSpace(LegacyScoped(SelfRepository, false)) ||
             !string.IsNullOrWhiteSpace(LegacyScoped(SelfRepository, true)) ||
             !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ARCHER_GITHUB_READ_TOKEN")) ||
             !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ARCHER_GITHUB_WRITE_TOKEN")))
             return null;
-        return new(app, installation, SelfRepositoryId, SelfRepository);
+        return new(app, installation, SelfRepositoryId, SelfRepository, ruleset);
     }
 
     public static bool IsConfigured(string repository) =>
@@ -141,9 +142,9 @@ public static class ProjectGitHubCredentials
 // This class never installs an app, updates a ref, or authorizes a release.
 public sealed class GitHubAppInstallationTokens
 {
-    public sealed record Profile(long AppId, long InstallationId, long RepositoryId, string Repository)
+    public sealed record Profile(long AppId, long InstallationId, long RepositoryId, string Repository, long RulesetId)
     {
-        public bool Valid => AppId > 0 && InstallationId > 0 && RepositoryId > 0 &&
+        public bool Valid => AppId > 0 && InstallationId > 0 && RepositoryId > 0 && RulesetId > 0 &&
             !string.IsNullOrWhiteSpace(Repository) && Repository.Split('/').Length == 2;
     }
 
@@ -245,6 +246,27 @@ public sealed class GitHubAppInstallationTokens
             if (token is null || token.Length is < 20 or > 4096 ||
                 token.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.')))
                 throw new InvalidOperationException("Invalid GitHub App token.");
+            if (write)
+            {
+                // Recheck the independent main update restriction before allowing
+                // a fresh writer. This cannot validate the owner-only bypass list.
+                using var rulesRequest = new HttpRequestMessage(HttpMethod.Get,
+                    "https://api.github.com/repos/" + profile.Repository + "/rules/branches/main?per_page=100");
+                rulesRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                rulesRequest.Headers.UserAgent.ParseAdd("Archer-Isolated-GitHub-App/1.0");
+                rulesRequest.Headers.Accept.ParseAdd("application/vnd.github+json");
+                using var rulesResponse = await http.SendAsync(rulesRequest, ct);
+                if (!rulesResponse.IsSuccessStatusCode)
+                    throw new InvalidOperationException("GitHub update rule unavailable.");
+                using var rules = JsonDocument.Parse(await rulesResponse.Content.ReadAsStringAsync(ct));
+                if (rules.RootElement.ValueKind != JsonValueKind.Array ||
+                    !rules.RootElement.EnumerateArray().Any(r =>
+                        r.TryGetProperty("type", out var kind) && kind.GetString() == "update" &&
+                        r.TryGetProperty("ruleset_id", out var rid) && rid.TryGetInt64(out var ruleId) && ruleId == profile.RulesetId &&
+                        r.TryGetProperty("ruleset_source", out var source) &&
+                        string.Equals(source.GetString(), profile.Repository, StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidOperationException("GitHub update rule unavailable.");
+            }
             var result = new Cached(token, expires);
             if (write) writer = result; else reader = result;
             return result.Token;
