@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Owner-only GitHub App enrollment; no service restart, merge or paid work."""
+"""Owner-only GitHub App enrollment; isolated branch acceptance, no production merge or paid work."""
 import argparse
 import base64
 from datetime import datetime, timedelta, timezone
@@ -9,10 +9,12 @@ import os
 from pathlib import Path
 import pwd
 import re
+import secrets
 import runpy
 import stat
 import subprocess
 import tempfile
+import time
 import urllib.error
 import urllib.request
 
@@ -27,6 +29,7 @@ PATHS = (ROOT + "/inbox.js",)
 STEPS = ["Build", "Verify development queue, repair caps, recovery and exact-head CI",
          "Validate natural concise Archer chat and persisted conversation context"]
 CONFIG = Path("/etc/archer/core.env")
+ACCEPTANCE_BASE = "archer-app-acceptance-base"
 KEY_ROOT = Path("/etc/archer-app")
 KEY = KEY_ROOT / "self-github-app.pem"
 SERVICES = ("archer-core.service", "archer-private-gateway.service")
@@ -148,7 +151,116 @@ def jwt(key_path, app_id):
     return (msg+b"."+b64(signature)).decode("ascii")
 
 
-def verify_online(key_path, app_id, install_id, ruleset_id, request=api, signer=jwt):
+def commit_sha(value):
+    require(isinstance(value, str) and re.fullmatch(r"[0-9a-f]{40}", value), "Invalid acceptance commit.")
+    return value
+
+
+def rule_denied(action, allow_generic_merge=False):
+    try:
+        action()
+    except urllib.error.HTTPError as e:
+        raw = e.read(65537)
+        try:
+            message = json.loads(raw).get("message", "").lower()
+        except (ValueError, AttributeError):
+            message = ""
+        indicators = ("repository rule", "protected ref", "protected branch", "gh013", "cannot update")
+        require(e.code in (403, 405, 422) and (any(m in message for m in indicators) or
+                (allow_generic_merge and e.code == 405 and "not mergeable" in message)),
+                "GitHub did not confirm the expected policy denial.")
+        return
+    raise ValueError("STOP: GitHub allowed the isolated test branch update. Do not enroll.")
+
+
+def isolated_acceptance(request, token, ruleset_id, sleep=time.sleep):
+    # Every write is confined to the specially created disposable base and
+    # its unique test branch. Never attempt to update main, even as a test.
+    endpoint = "/repos/"+REPO
+    base_ref = endpoint+"/git/ref/heads/"+ACCEPTANCE_BASE
+    rules = request("GET", endpoint+"/rules/branches/"+ACCEPTANCE_BASE, token)
+    validate_rules(rules, ruleset_id)
+    require(all(r.get("type") == "update" and r.get("ruleset_id") == ruleset_id for r in rules),
+            "Acceptance branch must have only the isolated update rule.")
+    baseline = commit_sha(request("GET", base_ref, token)["object"]["sha"])
+    branch = "archer-app-acceptance-probe-"+secrets.token_hex(8)
+    new_ref = endpoint+"/git/refs/heads/"+branch
+    pr_number = None
+    created = False
+    success = False
+    try:
+        new = request("POST", endpoint+"/git/refs", token, {"ref":"refs/heads/"+branch,"sha":baseline})
+        created = True
+        require(new.get("ref") == "refs/heads/"+branch and new["object"]["sha"] == baseline,
+                "Unexpected acceptance source ref.")
+        path = endpoint+"/contents/"+PATHS[0]
+        source = request("GET", path+"?ref="+branch, token)
+        require(source.get("encoding") == "base64" and source.get("size", 0) <= 128*1024,
+                "Unexpected acceptance source file.")
+        content = base64.b64decode(source["content"])
+        require(0 < len(content) <= 128*1024, "Unexpected acceptance file size.")
+        changed = request("PUT", path, token, {"branch":branch, "sha":commit_sha(source["sha"]),
+            "message":"Isolated GitHub App acceptance probe (no functional change)",
+            "content":base64.b64encode(content+b"\n// Isolated GitHub App acceptance probe.\n").decode("ascii")})
+        head = commit_sha(changed["commit"]["sha"])
+        require(head != baseline, "Acceptance commit was not created.")
+        require(request("GET", base_ref, token)["object"]["sha"] == baseline, "Acceptance base moved.")
+        rule_denied(lambda: request("PATCH", endpoint+"/git/refs/heads/"+ACCEPTANCE_BASE,
+                                    token, {"sha":head,"force":False}))
+        require(request("GET", base_ref, token)["object"]["sha"] == baseline, "Acceptance base moved.")
+        print("PASS: App created a branch and commit; isolated protected direct update denied.")
+        draft = request("POST", endpoint+"/pulls", token, {"title":"Isolated Archer App acceptance test — do not merge",
+            "body":"Synthetic comment only. Disposable acceptance base, never main. The probe closes this PR.",
+            "head":branch,"base":ACCEPTANCE_BASE,"draft":True})
+        pr_number = draft.get("number")
+        require(positive_id(pr_number) and draft.get("draft") is True and
+                draft.get("user", {}).get("type") == "Bot" and
+                draft["head"]["ref"] == branch and draft["head"]["sha"] == head and
+                draft["base"]["ref"] == ACCEPTANCE_BASE and exact_repo(draft["base"]["repo"]),
+                "Draft identity or isolated target not confirmed.")
+        print("PASS: Dedicated bot opened an isolated draft PR.")
+        # A draft alone blocks merging. Make only this isolated test PR ready,
+        # so its draft status cannot be mistaken for a branch-policy denial.
+        ready = request("POST", "/graphql", token, {
+            "query":"mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId:$id}) { pullRequest { id isDraft } } }",
+            "variables":{"id":draft["node_id"]}})
+        require(not ready.get("errors") and
+                ready["data"]["markPullRequestReadyForReview"]["pullRequest"] ==
+                {"id":draft["node_id"],"isDraft":False}, "Could not make isolated probe ready.")
+        pr_url = endpoint+"/pulls/"+str(pr_number)
+        for _ in range(10):
+            pr = request("GET", pr_url, token)
+            require(pr.get("draft") is False and pr.get("state") == "open" and
+                    pr["head"]["ref"] == branch and pr["head"]["sha"] == head and
+                    pr["base"]["ref"] == ACCEPTANCE_BASE and pr["base"]["sha"] == baseline and
+                    exact_repo(pr["base"]["repo"]), "Isolated PR target changed.")
+            if pr.get("mergeable") is not None:
+                break
+            sleep(2)
+        require(pr.get("mergeable") is True, "Probe has conflicts or unknown mergeability.")
+        require(request("GET", base_ref, token)["object"]["sha"] == baseline, "Acceptance base moved.")
+        validate_rules(request("GET", endpoint+"/rules/branches/"+ACCEPTANCE_BASE, token), ruleset_id)
+        repo = request("GET", endpoint, token)
+        require(exact_repo(repo), "Repository identity differs.")
+        methods = [m for m in ("merge","squash","rebase") if repo.get("allow_"+("merge_commit" if m=="merge" else m+"_merge")) is True]
+        require(methods, "No supported merge method.")
+        rule_denied(lambda: request("PUT", pr_url+"/merge", token, {"sha":head, "merge_method":methods[0]}),
+                    allow_generic_merge=True)
+        require(request("GET", base_ref, token)["object"]["sha"] == baseline and
+                request("GET", pr_url, token).get("merged") is False, "Isolated merge outcome uncertain.")
+        print("PASS: Non-draft probe merge denied; acceptance base unchanged.")
+        success = True
+    finally:
+        # Only the exact probe PR and source branch created here are cleaned up.
+        # Preserve the protected base so the owner can inspect unexpected updates.
+        if positive_id(pr_number):
+            request("PATCH", endpoint+"/pulls/"+str(pr_number), token, {"state":"closed"})
+        if created:
+            request("DELETE", new_ref, token)
+    require(success, "Isolated acceptance did not pass.")
+
+
+def verify_online(key_path, app_id, install_id, ruleset_id, request=api, signer=jwt, accept=False):
     bearer = signer(key_path, app_id)
     app = request("GET", "/app", bearer)
     require(app.get("id") == app_id and str(app.get("owner", {}).get("login", "")).lower() == "gravybets" and
@@ -180,6 +292,8 @@ def verify_online(key_path, app_id, install_id, ruleset_id, request=api, signer=
                     exact_repo(repos["repositories"][0]), "Scoped token cannot see exactly Archer.")
             if not write:
                 validate_rules(request("GET", "/repos/"+REPO+"/rules/branches/main", token), ruleset_id)
+            elif accept:
+                isolated_acceptance(request, token, ruleset_id)
     finally:
         for token in tokens:
             # Revoke only the ephemeral credential created by this preflight.
@@ -299,23 +413,23 @@ def main():
     require(all(positive_id(v) for v in (a.app_id, a.installation_id, a.ruleset_id)), "Invalid identity.")
     os.umask(0o077)
     key = read_staged_key(a.key_file)
+    if not a.verify_only:
+        require(a.installed_commit and re.fullmatch(r"[0-9a-f]{40}", a.installed_commit),
+                "Exact reviewed installed release commit required.")
+        account, original = idle_configuration(a.installed_commit)
+        updated = prepared_env(original, a.app_id, a.installation_id, a.ruleset_id)
+        require(input("Confirm owner-only rule bypass, verified backup, and isolated branch test; type ENABLE_INBOX_APP: ") == "ENABLE_INBOX_APP",
+                "Owner did not approve.")
     with tempfile.TemporaryDirectory(prefix="archer-app-preflight-") as tmp:
         pem = Path(tmp)/"key.pem"
         pem.write_bytes(key)
         subprocess.run(["/usr/bin/openssl", "pkey", "-in", str(pem), "-check", "-noout"],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=15)
-        verify_online(pem, a.app_id, a.installation_id, a.ruleset_id)
+        verify_online(pem, a.app_id, a.installation_id, a.ruleset_id, accept=not a.verify_only)
     print("Verified app identity, scoped read/write grants and active main update rule.")
-    print("Owner must still verify the rule bypass list, exact selected repo, and isolated merge-denial acceptance.")
     if a.verify_only:
         print("Verification only; no configuration or services changed.")
         return
-    require(a.installed_commit and re.fullmatch(r"[0-9a-f]{40}", a.installed_commit),
-            "Exact reviewed installed release commit required.")
-    account, original = idle_configuration(a.installed_commit)
-    updated = prepared_env(original, a.app_id, a.installation_id, a.ruleset_id)
-    require(input("Confirm owner-only bypass, isolated merge-denial test, verified backup; type ENABLE_INBOX_APP: ") == "ENABLE_INBOX_APP",
-            "Owner did not approve.")
     install(account, original, updated, key)
 
 
