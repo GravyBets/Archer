@@ -21,6 +21,7 @@ final class ArcherAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
 struct ArcherMobileApp: App {
     @UIApplicationDelegateAdaptor(ArcherAppDelegate.self) private var appDelegate
     @StateObject private var session = ArcherAuthSession()
+    @UIApplicationDelegateAdaptor(ArcherNotificationDelegate.self) private var appDelegate
 
     var body: some Scene {
         WindowGroup {
