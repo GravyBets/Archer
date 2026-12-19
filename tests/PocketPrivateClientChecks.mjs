@@ -62,6 +62,10 @@ const review={projectId:id,objectiveId:id,batchId:id,headSha:'a'.repeat(40)};
 await c.acceptReview(review);
 assert.deepEqual(calls.slice(reviewStart),['/v1/challenge','/v1/review']);
 assert.equal((await c.overview()).canReview,false);
+const ackStart=calls.length;
+await c.acknowledge(id);
+assert.deepEqual(calls.slice(ackStart),['/v1/challenge','/v1/acknowledge']);
+assert.equal((await c.overview()).canAcknowledge,false);
 console.log('PASS: Dedicated signed review route, default review capability denied');
 console.log('PASS: Browser device raw P-256 fingerprint, exact signed route/body, same-origin no-cache requests, challenge rejection, size bounds and no automatic paid retry');
 
@@ -69,16 +73,17 @@ console.log('PASS: Browser device raw P-256 fingerprint, exact signed route/body
 // DOM and synthetic connection. No device, token or message leaves this test.
 const appCode=readFileSync(new URL('../Archer.PrivateGateway/pocket/pocket.js',import.meta.url),'utf8');
 const html=readFileSync(new URL('../Archer.PrivateGateway/pocket/index.html',import.meta.url),'utf8');
-async function uiHarness({saved=null,write=true,sendFailure,receiptFailure,assignments=[],today=null,refreshFailure=null}={}){
-  let stored=saved, sends=0, receipts=0, reads=0, allowWrite=write, blockedSend=sendFailure; const intervals=[];
+async function uiHarness({saved=null,write=true,sendFailure,receiptFailure,assignments=[],projects=[],alerts=[],research=[],ack=false,today=null,refreshFailure=null}={}){
+  let stored=saved, sends=0, receipts=0, reads=0, allowWrite=write, blockedSend=sendFailure, lastMessage=null, acknowledgments=0; const intervals=[];
   const elements=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],element()]));
   function element(tag='div'){return {tag,textContent:'',value:'',hidden:true,disabled:false,handlers:{},children:[],dataset:{},
     addEventListener(name,fn){this.handlers[name]=fn;},replaceChildren(){this.textContent='';this.children=[];},append(node){this.children.push(node);},setAttribute(){}};}
   const buttons=['today','chat','work','inbox'].map(tab=>Object.assign(element('button'),{dataset:{tab}}));
-  const view=()=>({conversation:[],assignments,research:[],alerts:[],canWrite:allowWrite,today});
+  const view=()=>({conversation:[],assignments,projects,research,alerts,canWrite:allowWrite,canAcknowledge:ack&&allowWrite,today});
   const privateApi={json:async()=>({domain:'fixture.auth0.com',clientId:'fixture_client_id',audience:'https://archer.example/api/dev',enrollmentOnly:false}),
     fingerprint:async()=> 'A'.repeat(64),
-    create:()=>({overview:async()=>{reads++;if(refreshFailure)throw refreshFailure;return view();},send:async()=>{sends++;if(blockedSend)throw blockedSend;return {status:'Completed'};},
+    create:()=>({overview:async()=>{reads++;if(refreshFailure)throw refreshFailure;return view();},send:async(message)=>{lastMessage=message;sends++;if(blockedSend)throw blockedSend;return {status:'Completed'};},
+      acknowledge:async(id)=>{acknowledgments++;const a=alerts.find(a=>a.id===id);assert(a);a.acknowledgedAtUtc='2026-12-18T13:00:00Z';return {status:'Acknowledged'};},
       receipt:async()=>{receipts++;if(receiptFailure)throw receiptFailure;return {status:'Not found'};}}),
     pending:async(method,id)=>{if(method==='get')return stored;if(method==='add'){assert.equal(stored,null);stored=id;}if(method==='delete'&&stored===id)stored=null;}
   };
@@ -92,7 +97,7 @@ async function uiHarness({saved=null,write=true,sendFailure,receiptFailure,assig
   const settle=()=>new Promise(resolve=>setImmediate(resolve));
   await settle();assert.equal(el('workspace').hidden,false);
   async function click(id,event='click'){el(id).handlers[event]({preventDefault(){}});await settle();}
-  return {el,click,counts:()=>({stored,sends,receipts}),write:value=>{allowWrite=value;},
+  return {el,click,lastMessage:()=>lastMessage,acknowledgments:()=>acknowledgments,settle,counts:()=>({stored,sends,receipts}),write:value=>{allowWrite=value;},
     sendFailure:value=>{blockedSend=value;},refreshFailure:value=>{refreshFailure=value;},reads:()=>reads,refreshTick:async()=>{intervals[0]();await settle();},tab:async(name)=>{buttons.find(b=>b.dataset.tab===name).handlers.click();await settle();}};
 }
 const unsubmitted=Object.assign(new Error('denied'),{notSubmitted:true,httpStatus:403});
@@ -182,3 +187,27 @@ assert.equal(dashboard.el('workspace').hidden,false);
 assert.equal(dashboard.el('message').value,'draft stays in memory');
 assert.equal(dashboard.counts().sends,0);
 console.log('PASS: Today is read-only; unknown cash stays unknown and a transient disconnect retains unsent text in memory');
+
+
+const focused=await uiHarness({projects:[{name:'Archer',paused:false}],ack:true,
+    alerts:[{id,title:'Review ready',summary:'A draft is available',priority:'Attention'}],
+    research:[{title:'Finished research',status:'Completed',completed:true}],
+    assignments:[{id,project:'Archer',title:'Old completed change',status:'accepted'}]});
+await focused.click('new-work');
+assert.equal(focused.el('assignment-mode').hidden,false);
+focused.el('message').value='Improve the mobile work history.';
+await focused.click('composer','submit');
+assert.equal(focused.lastMessage(),'Work on Archer: Improve the mobile work history.');
+assert.equal(focused.el('assignment-mode').hidden,true);
+assert.equal(focused.el('assignments').children.at(-1).tag,'details');
+assert.equal(focused.el('assignments').children.at(-1).open,false);
+assert.equal(focused.el('research').children[0].tag,'details');
+assert.equal(focused.el('research').children[0].open,false);
+const mark=focused.el('alerts').children[1].children.find(x=>x.tag==='button'&&x.textContent==='Mark seen');
+assert(mark);mark.handlers.click();await focused.settle();
+assert.equal(focused.acknowledgments(),1);
+assert.equal(focused.el('inbox-count').hidden,true);
+const log=focused.el('alerts').children.at(-1);
+assert.equal(log.tag,'details');assert.equal(log.open,false);
+assert.equal(focused.counts().sends,1,'acknowledgment never submits chat or paid operation');
+console.log('PASS: Guided assignment, collapsed completed work/research, real acknowledgment moves an alert into history without a new chat');
