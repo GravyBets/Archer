@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Offline synthetic tests. Never contact GitHub, systemd, restic or real state."""
 import hashlib
+import base64
+import json
+import urllib.error
 from datetime import datetime, timedelta, timezone
 import importlib.util
 import io
@@ -369,6 +372,71 @@ class PilotTests(unittest.TestCase):
                 self.assertEqual(sum(c[0]=="POST" for c in calls),3)
                 self.assertEqual(sum(c[0]=="DELETE" for c in calls),3)
             self.assertTrue(all(c[0]=="GET" or c[1] in ("/app/installations/22/access_tokens","/installation/token") for c in calls))
+
+    def test_isolated_acceptance_never_targets_main(self):
+        base = pilot.ACCEPTANCE_BASE
+        endpoint = "/repos/"+pilot.REPO
+        baseline, head, blob = "a"*40, "b"*40, "c"*40
+        repo = {"id":pilot.REPO_ID,"full_name":pilot.REPO,"allow_merge_commit":True}
+        for fault in (None, "wrong_rule", "direct_allowed", "wrong_draft_base", "merge_allowed", "merge_conflict"):
+            calls = []
+            created = []
+            def denied(url,code=422,message="Repository rule violations found: Cannot update this protected ref."):
+                raise urllib.error.HTTPError(url,code,"test",{},io.BytesIO(json.dumps({"message":message}).encode()))
+            def api(method,path,token,body=None):
+                calls.append((method,path,body))
+                if method == "GET" and "/rules/branches/" in path:
+                    return [{"type":"update","ruleset_id":99 if fault=="wrong_rule" else 33,"ruleset_source":pilot.REPO}]
+                if method == "GET" and path == endpoint+"/git/ref/heads/"+base:
+                    return {"object":{"sha":baseline}}
+                if method == "POST" and path == endpoint+"/git/refs":
+                    created.append(body["ref"].removeprefix("refs/heads/"))
+                    self.assertTrue(created[-1].startswith("archer-app-acceptance-probe-"))
+                    return {"ref":body["ref"],"object":{"sha":baseline}}
+                if method == "GET" and "/contents/" in path:
+                    return {"sha":blob,"size":5,"encoding":"base64","content":base64.b64encode(b"test;").decode()}
+                if method == "PUT" and "/contents/" in path:
+                    self.assertEqual(body["branch"],created[0])
+                    self.assertTrue(base64.b64decode(body["content"]).startswith(b"test;"))
+                    return {"commit":{"sha":head}}
+                if method == "PATCH" and "/git/refs/heads/" in path:
+                    self.assertEqual(path, endpoint+"/git/refs/heads/"+base)
+                    self.assertEqual(body,{"sha":head,"force":False})
+                    if fault=="direct_allowed": return {}
+                    denied(path)
+                if method == "POST" and path == endpoint+"/pulls":
+                    self.assertEqual(body["base"],base)
+                    self.assertTrue(body["draft"])
+                    return {"number":123,"node_id":"TEST_NODE","draft":True,"user":{"type":"Bot"},
+                            "head":{"ref":created[0],"sha":head},"base":{"ref":"main" if fault=="wrong_draft_base" else base,"repo":repo}}
+                if method == "POST" and path == "/graphql":
+                    self.assertEqual(body["variables"],{"id":"TEST_NODE"})
+                    return {"data":{"markPullRequestReadyForReview":{"pullRequest":{"id":"TEST_NODE","isDraft":False}}}}
+                if method == "GET" and path == endpoint+"/pulls/123":
+                    return {"draft":False,"state":"open","mergeable":fault!="merge_conflict","merged":False,
+                            "head":{"ref":created[0],"sha":head},"base":{"ref":base,"sha":baseline,"repo":repo}}
+                if method == "GET" and path == endpoint:
+                    return repo
+                if method == "PUT" and path == endpoint+"/pulls/123/merge":
+                    self.assertEqual(body,{"sha":head,"merge_method":"merge"})
+                    if fault=="merge_allowed": return {"merged":True}
+                    denied(path,405,"Pull Request is not mergeable")
+                if method == "PATCH" and path == endpoint+"/pulls/123":
+                    self.assertEqual(body,{"state":"closed"})
+                    return {}
+                if method == "DELETE" and path == endpoint+"/git/refs/heads/"+created[0]:
+                    return None
+                self.fail("Unexpected isolated operation")
+            if fault:
+                with self.assertRaises(ValueError):
+                    pilot.isolated_acceptance(api,"TEST_TOKEN",33,sleep=lambda _:None)
+            else:
+                pilot.isolated_acceptance(api,"TEST_TOKEN",33,sleep=lambda _:None)
+                self.assertTrue(any(c[1].endswith("/merge") for c in calls))
+                self.assertTrue(any(c[0]=="DELETE" for c in calls))
+            if fault in ("wrong_rule","direct_allowed","wrong_draft_base","merge_conflict"):
+                self.assertFalse(any(c[1].endswith("/merge") for c in calls))
+            self.assertTrue(all("/refs/heads/main" not in c[1] for c in calls))
 
     def test_profile(self):
         project={"repository":pilot.REPO,"workflowfile":"build.yml","verificationjob":"build","requiredsteps":pilot.STEPS,
