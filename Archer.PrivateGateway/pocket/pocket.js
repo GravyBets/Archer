@@ -3,8 +3,8 @@
   const $ = id => document.getElementById(id);
   const keys = globalThis.ArcherPocketDeviceKeys, api = globalThis.ArcherPrivatePocket;
   const terminal = new Set(['Completed','Interrupted','Limit reached','Conflict']);
-  let auth, client, config, device, busy=false, connected=false, signedIn=false, pendingId=null, canWrite=false, canReview=false, sending=false, selectedTab='today';
-  let rendered={}, todayDestination='work';
+  let auth, client, config, device, busy=false, connected=false, signedIn=false, pendingId=null, canWrite=false, canReview=false, canAcknowledge=false, assigning=false, sending=false, selectedTab='today';
+  let rendered={}, todayDestination='work', projectOptions=[], historyOpen={};
   const say = text => { $('notice').textContent=text; };
   function controls() {
     $('logout').hidden=!signedIn; $('logout').disabled=busy;
@@ -16,8 +16,16 @@
     $('workspace').hidden=!connected; $('setup').hidden=connected;
     $('pending').hidden=!pendingId;
     $('pending-title').textContent=sending?'Sending message…':'Message status unknown';
-    $('send').textContent=sending?'Sending…':'Send';
-    $('send').disabled=busy || !connected || !canWrite || !!pendingId;
+    $('send').textContent=sending?'Sending…':assigning?'Assign':'Send';
+    $('assign-toggle').disabled=busy||!connected||!canWrite||!!pendingId;
+    $('new-work').disabled=$('assign-toggle').disabled;
+    $('assign-toggle').textContent=assigning?'Back to chat':'Assign work';
+    $('assign-toggle').setAttribute('aria-pressed',String(assigning));
+    $('assignment-mode').hidden=!assigning;
+    $('assignment-project').disabled=busy||!canWrite||!!pendingId;
+    $('message').placeholder=assigning?'What should Archer accomplish?':'Message Archer…';
+    $('message').maxLength=assigning?1000:3000;
+    $('send').disabled=busy || !connected || !canWrite || !!pendingId || (assigning&&!projectOptions.length);
     $('message').disabled=busy || !canWrite || !!pendingId;
     $('receipt').disabled=busy || !connected || !canWrite;
     $('write-help').hidden=!connected || canWrite;
@@ -27,7 +35,8 @@
     $('discard').disabled=busy;
   }
   function clearPrivate(preserveDraft=false) {
-    connected=false;canWrite=false;canReview=false;rendered={};
+    connected=false;canWrite=false;canReview=false;canAcknowledge=false;rendered={};projectOptions=[];$('assignment-project').replaceChildren();
+    if(!preserveDraft){assigning=false;historyOpen={};}
     $('work-summary').textContent='';$('work-count').hidden=true;$('work-count').textContent='';
     $('inbox-count').hidden=true;$('inbox-count').textContent='';$('daily-report-panel').hidden=true;
     for (const id of ['messages','assignments','research','alerts','briefing','work-digest','daily-report-date','daily-report-text','receipt-status']) $(id).replaceChildren();
@@ -70,8 +79,18 @@
     if(Object.hasOwn(rendered,key)&&rendered[key]===signature)return false;
     rendered[key]=signature;return true;
   }
+  const guid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
+  function archive(parent,key,label) {
+    const d=item(parent,'details','','history');d.open=historyOpen[key]===true;
+    item(d,'summary',label);d.addEventListener('toggle',()=>{historyOpen[key]=d.open;});return d;
+  }
+  function openAssignment(id) {
+    selectTab('work');
+    if(guid(id))document.getElementById('assignment-'+id)?.scrollIntoView?.({block:'start'});
+  }
   function assignmentCard(parent,a) {
       const el=item(parent,'article','','assignment');
+      if(guid(a.id))el.id='assignment-'+a.id;
       const meta=item(el,'div','','assignment-meta');
       item(meta,'span',a.project,'muted');item(meta,'span',statusLabels[a.status]||a.status||'Unknown','status');
       const title=shortTitle(a.title);
@@ -80,13 +99,12 @@
         const p=document.createElement('progress');p.max=a.totalTasks;p.value=a.verifiedTasks;p.setAttribute('aria-label','Verified tasks');el.append(p);
         item(el,'p',a.verifiedTasks+' of '+a.totalTasks+' tasks verified','muted');
       }
-      if(a.status==='ready for review')link(el,a.reviewUrl,'Review on GitHub');
+      if(a.status==='ready for review')link(el,a.reviewUrl,'Open draft on GitHub');
       const c=a.reviewCandidate;
-      const guid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
       if(canReview&&a.status==='ready for review'&&c&&c.objectiveId===a.id&&
         [c.projectId,c.objectiveId,c.batchId].every(guid)&&/^[0-9a-f]{40}$/i.test(c.headSha)&&
-        Number.isInteger(c.pullRequestNumber)&&c.pullRequestNumber>0&&a.reviewUrl==='https://github.com/GravyBets/GeoShift/pull/'+c.pullRequestNumber){
-        const button=item(el,'button','Mark reviewed','review-accept');
+        Number.isInteger(c.pullRequestNumber)&&c.pullRequestNumber>0&&['GeoShift','Archer'].some(repo=>a.reviewUrl==='https://github.com/GravyBets/'+repo+'/pull/'+c.pullRequestNumber)){
+        const button=item(el,'button','Accept reviewed work','review-accept');
         button.addEventListener('click',()=>doWork(async()=>{
           if(!connected||!canReview)return;
           if(!window.confirm('Have you reviewed the exact GitHub draft? This marks the assignment accepted in Archer. It does not merge or deploy. Dependent work may become eligible under existing authorizations.'))return;
@@ -94,6 +112,9 @@
           if(result.status!=='Accepted')throw Error('Review unavailable');
           await refresh();say('Accepted in Archer. No code was merged or deployed.');
         },'Review status unavailable. Refresh before trying again.'));
+      }else if(a.status==='ready for review'){
+        item(el,'p',!canReview?'Phone acceptance is not enabled. Review the draft, then accept on the desktop.':
+          'This draft is not eligible for phone acceptance. Check its evidence on the desktop.','muted');
       }
       if(a.status==='needs attention')link(el,a.inspectionUrl,'Inspect on GitHub');
       if(a.deliverableDetail||title!==a.title){
@@ -132,7 +153,7 @@
           const bar=document.createElement('progress');bar.max=row.total;bar.value=row.verified;bar.setAttribute('aria-label','Recorded completed steps');card.append(bar);
           item(card,'p',row.verified+' of '+row.total+' steps','muted');
         }
-        const b=item(card,'button','Open work','secondary');b.addEventListener('click',()=>selectTab('work'));
+        const b=item(card,'button','Open assignment','secondary');b.addEventListener('click',()=>openAssignment(row.id));
       }
     }
     list('today-decisions',d.decisions,'No recorded work decisions waiting.');
@@ -141,6 +162,14 @@
   }
   function render(data) {
     if(!['conversation','assignments','research','alerts'].every(k=>Array.isArray(data?.[k])))throw Error('Invalid overview');
+    if(changed('projects',data.projects??[])){
+      const previous=$('assignment-project').value;
+      projectOptions=(Array.isArray(data.projects)?data.projects:[]).filter(p=>typeof p.name==='string'&&p.name.trim()&&!p.paused);
+      $('assignment-project').replaceChildren();
+      for(const project of projectOptions){const opt=item($('assignment-project'),'option',project.name);opt.value=project.name;}
+      if(projectOptions.some(p=>p.name===previous))$('assignment-project').value=previous;
+      else $('assignment-project').value=projectOptions[0]?.name||'';
+    }
     if(changed('conversation',data.conversation)){
       const messages=$('messages');
       const nearBottom=messages.scrollHeight-messages.scrollTop-messages.clientHeight<80;
@@ -154,35 +183,57 @@
     }
     if(changed('assignments',[data.assignments,canReview])){
       const assignments=$('assignments');assignments.replaceChildren();
-      const groups={review:[],active:[],history:[]};
-      for(const a of data.assignments.slice().reverse())groups[groupFor(a.status)].push(a);
+      const groups={review:[],active:[],waiting:[],history:[]};
+      for(const a of data.assignments.slice().reverse())groups[a.status==='accepted'?'history':groupFor(a.status)==='history'?'waiting':groupFor(a.status)].push(a);
       const review=groups.review.length, active=groups.active.length;
       $('work-summary').textContent=review+' to review · '+active+' in progress or queued';
       $('work-count').textContent=String(review);$('work-count').hidden=review===0;
       if(review){item(assignments,'h3','Review and decisions','group-heading');for(const a of groups.review)assignmentCard(assignments,a);}
       if(active){item(assignments,'h3','In progress','group-heading');for(const a of groups.active)assignmentCard(assignments,a);}
-      if(groups.history.length){const d=item(assignments,'details','','history');
-        item(d,'summary','Saved and finished ('+groups.history.length+')');
+      if(groups.waiting.length){const d=archive(assignments,'waiting','Saved for later ('+groups.waiting.length+')');
+        for(const a of groups.waiting)assignmentCard(d,a);}
+      if(groups.history.length){const d=archive(assignments,'work','Completed work history ('+groups.history.length+')');
         for(const a of groups.history)assignmentCard(d,a);}
       if(!data.assignments.length)item(assignments,'p','No recorded development assignments.','muted');
     }
     if(changed('research',data.research)){
       const research=$('research');research.replaceChildren();
-      for(const r of data.research){const el=item(research,'article','','entry');item(el,'h3',r.title);item(el,'p',r.status,'status');
+      const finished=data.research.filter(r=>r.completed===true||r.status==='Completed');
+      const ongoing=data.research.filter(r=>!finished.includes(r));
+      if(ongoing.length)item(research,'h3','Research in progress','group-heading');
+      const past=finished.length?archive(research,'research','Completed research history ('+finished.length+')'):null;
+      for(const r of [...ongoing,...finished]){const el=item(finished.includes(r)?past:research,'article','','entry');item(el,'h3',r.title);item(el,'p',r.status,'status');
         if(r.findings){const d=item(el,'details','');item(d,'summary','Read findings');item(d,'p',r.findings);}}
-      if(!data.research.length)item(research,'p','No conversational research to show.','muted');
+      
     }
-    if(changed('alerts',data.alerts)){
+    if(changed('alerts',[data.alerts,canAcknowledge])){
       const alerts=$('alerts');alerts.replaceChildren();
       const current=data.alerts.filter(a=>!a.resolvedAtUtc&&!a.acknowledgedAtUtc&&a.priority!=='Information');
       const history=data.alerts.filter(a=>!current.includes(a));
       $('inbox-count').textContent=String(current.length);$('inbox-count').hidden=current.length===0;
-      function show(parent,a){const el=item(parent,'article','','entry');item(el,'h3',a.title);
-        item(el,'p',a.resolvedAtUtc?'Resolved':a.acknowledgedAtUtc?'Acknowledged':a.priority,'muted');
-        item(el,'p',a.summary);}
-      for(const a of current)show(alerts,a);
+      function show(parent,a,actionable=false){const el=item(parent,'article','','entry');item(el,'h3',a.title);
+        item(el,'p',a.resolvedAtUtc?'Resolved':a.acknowledgedAtUtc?'Seen':a.priority,'muted');
+        item(el,'p',a.summary);
+        if(actionable&&guid(a.objectiveId)){
+          const open=item(el,'button','Open assignment','secondary');
+          open.addEventListener('click',()=>openAssignment(a.objectiveId));
+        }
+        if(actionable&&canAcknowledge&&guid(a.id)){
+          const clear=item(el,'button','Mark seen','secondary');
+          clear.addEventListener('click',()=>doWork(async()=>{
+            if(!connected||!canAcknowledge)return;
+            if(a.priority==='UrgentReview'&&!confirm('Move this urgent alert to history? Its underlying issue remains open.'))return;
+            const result=await client.acknowledge(a.id);
+            if(result.status!=='Acknowledged')throw Error('Acknowledgment unavailable');
+            await refresh();say('Alert moved to history. Any underlying task or issue remains open.');
+          },'Could not confirm alert status. Refresh before trying again.'));
+        }
+      }
+      if(current.length)item(alerts,'h3','Needs attention','group-heading');
+      for(const a of current)show(alerts,a,true);
+      if(current.length&&!canAcknowledge)item(alerts,'p','Alert actions are not available with this connection.','muted');
       if(!current.length)item(alerts,'p','No recorded decisions waiting.','muted');
-      if(history.length){const d=item(alerts,'details','','history');item(d,'summary','Other updates ('+history.length+')');for(const a of history)show(d,a);}
+      if(history.length){const d=archive(alerts,'inbox','Notification history ('+history.length+')');for(const a of history)show(d,a);}
     }
     if(changed('briefing',data.overnightSummary))$('briefing').textContent=data.overnightSummary||'No recent work summary available.';
     if(changed('workDigest',data.workSummary??null))$('work-digest').textContent=typeof data.workSummary==='string'?data.workSummary:'';
@@ -207,7 +258,7 @@
     if(!signedIn||!device)return;
     await discover();
     if(config.enrollmentOnly){clearPrivate();$('setup-message').textContent='Waiting for your server to approve this device.';return;}
-    const view=await client.overview();canWrite=view.canWrite===true;canReview=config.reviewEnabled===true&&view.canReview===true;
+    const view=await client.overview();canWrite=view.canWrite===true;canAcknowledge=view.canAcknowledge===true;canReview=config.reviewEnabled===true&&view.canReview===true;
     const prior=pendingId;pendingId=await api.pending('get')||null;render(view);renderToday(view.today);
     connected=true;$('connection').textContent=(canWrite?'Chat ready':'Read only')+' · '+new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
     if(prior!==pendingId||!pendingId){$('receipt-status').textContent='';$('discard').hidden=true;}
@@ -265,11 +316,24 @@
   for(const id of ['connect','refresh'])$(id).addEventListener('click',()=>doWork(async()=>{
     try{await refresh();}catch(e){clearPrivate(e?.httpStatus!==401&&e?.httpStatus!==403);throw e;}
   },'Could not refresh. Verify your device and sign-in.'));
+  $('assign-toggle').addEventListener('click',()=>{
+    if(!busy&&connected&&canWrite&&!pendingId){assigning=!assigning;controls();}
+  });
+  $('new-work').addEventListener('click',()=>{
+    if(!busy&&connected&&canWrite&&!pendingId){selectTab('chat');assigning=true;controls();}
+  });
   $('composer').addEventListener('submit',e=>{
     e.preventDefault();
     void doWork(async()=>{
       if(!connected||!canWrite||pendingId)return;
-      const message=$('message').value.trim();if(!message||message.length>3000)return;
+      const original=$('message').value.trim();
+      const project=projectOptions.find(p=>p.name===$('assignment-project').value);
+      const assignment=assigning;
+      if(assignment&&(!project||original.length<15||original.length>1000||/[\x00-\x1f\x7f]/.test(original))){
+        say('Choose a project and describe one result in 15–1,000 characters on one line.');return;
+      }
+      const message=assignment?'Work on '+project.name+': '+original:original;
+      if(!message||message.length>3000)return;
       // Persist the request ID before the only paid-capable network action.
       const id=crypto.randomUUID();
       try{await api.pending('add',id);}catch{
@@ -287,7 +351,7 @@
         // signed message request was never attempted. A legacy unresolved
         // ID must survive even if the current token cannot send messages.
         await api.pending('delete',id);pendingId=await api.pending('get')||null;
-        $('message').value=message;
+        $('message').value=original;
         if(error.httpStatus===403)canWrite=false;
         say(error.httpStatus===403
           ? 'Message not sent: write authorization was rejected. Refresh or sign in again. If this persists, check Auth0 write access.'
@@ -295,7 +359,7 @@
         return;
       }finally{sending=false;controls();}
       if(!terminal.has(result.status)){say('Request may still be running. Check message status.');return;}
-      await api.pending('delete',id);pendingId=null;
+      await api.pending('delete',id);pendingId=null;assigning=false;
       try{await refresh();}catch(e){clearPrivate(e?.httpStatus!==401&&e?.httpStatus!==403);say('Archer reported '+result.status+'. Conversation refresh failed. Reconnect to see the saved result; no automatic resend.');return;}
       $('messages').scrollTop=$('messages').scrollHeight;
       say(result.status==='Completed'?'':'Archer reported: '+result.status+'. No automatic retry.');
@@ -346,4 +410,5 @@
   addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
   void start();
 })();
+
 

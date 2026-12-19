@@ -1076,12 +1076,30 @@ app.MapPost("/api/companion/review", async Task<IResult> (HttpContext context, C
         if (!await ci.ReadyAsync(project, ct) ||
             (await ci.InspectAsync(project, batch.Tasks.Last().Proposal!, ct, requireDraft: true)).Status != "Verified")
             return Results.Conflict();
+        SelfDevelopmentReview.Candidate? self = null;
+        if (SelfDevelopmentPolicy.IsSelf(project.Repository))
+        {
+            self = SelfDevelopmentReview.TryCandidate(project, batch);
+            if (self is null || self.HeadSha != request.ExpectedHeadSha ||
+                !await ci.VerifySelfDiffAsync(project, self, ct)) return Results.Conflict();
+        }
         var accepted = await store.UpdateAsync(s => CompanionBridge.ReviewsEnabled &&
-            CompanionBridge.AcceptReview(s, project, request, DateTimeOffset.UtcNow), ct);
+            CompanionBridge.AcceptReview(s, project, request, DateTimeOffset.UtcNow, self), ct);
         return accepted ? Results.Ok(new { status = "Accepted" }) : Results.Conflict();
     }
     catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
     catch (Exception) { return Results.Conflict(); }
+});
+app.MapPost("/api/companion/acknowledge", async Task<IResult> (HttpContext context, CompanionBridge.AcknowledgeRequest request,
+    OperatorInboxService inbox, CancellationToken ct) =>
+{
+    if (!CompanionBridge.Authorized(context) || !context.Request.HasJsonContentType() || !request.Confirm)
+        return Results.StatusCode(403);
+    if (request.NotificationId == Guid.Empty) return Results.BadRequest();
+    // Acknowledge only the recorded alert. Does not resolve its source, accept
+    // an objective, incur spending, or grant permission to retry any work.
+    return await inbox.MarkAsync(request.NotificationId, true, ct)
+        ? Results.Ok(new { status = "Acknowledged" }) : Results.NotFound();
 });
 app.MapPost("/api/companion/receipt", async Task<IResult> (HttpContext context, CompanionBridge.ReceiptRequest request,
     JsonFileStore store, CancellationToken ct) =>
@@ -1752,4 +1770,5 @@ static bool LocalDevelopmentRequest(HttpContext context)
 
 record DesktopVoicePauseRequest(double PauseSeconds);
 record OwnerReviewRevisionRequest(bool Confirm, long CommentId, string ExpectedHeadSha, bool AllowAdditiveRegressionTest);
+
 

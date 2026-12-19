@@ -42,12 +42,19 @@ Check(!GatewayScopes.Allows(Scopes("conversation:read", false), "conversation:re
 Check(!GatewayScopes.Allows(Scopes("conversation:read conversation:write"), "admin:all"), "no admin operation can be implied by owner scopes");
 
 Check(!GatewayScopes.CanAcceptReview(Scopes("conversation:read conversation:write"), true), "chat token never grants review");
+Check(!GatewayScopes.CanAcknowledge(Scopes("conversation:read")) &&
+      !GatewayScopes.CanAcknowledge(Scopes("conversation:write")) &&
+      GatewayScopes.CanAcknowledge(Scopes("conversation:read conversation:write")), "alert acknowledgment requires both owner conversation scopes");
 Check(!GatewayScopes.CanAcceptReview(Scopes("conversation:read conversation:write review:accept"), false), "review disabled unless explicitly opted in");
 Check(GatewayScopes.CanAcceptReview(Scopes("conversation:read conversation:write review:accept"), true), "distinct authenticated owner scope required");
 challenge=Begin();
 Check(!guard.Consume(challenge.Ticket,"POST",DeviceProof.Review,body,key,Sign(challenge),now),"message proof cannot become acceptance");
 challenge=Begin(DeviceProof.Review);
 Check(guard.Consume(challenge.Ticket,"POST",DeviceProof.Review,body,key,Sign(challenge),now),"review proof bound to exact route and body");
+challenge=Begin(DeviceProof.Acknowledge);
+Check(!guard.Consume(challenge.Ticket,"POST",DeviceProof.Review,body,key,Sign(challenge),now),"acknowledgment proof cannot become review");
+challenge=Begin(DeviceProof.Acknowledge);
+Check(guard.Consume(challenge.Ticket,"POST",DeviceProof.Acknowledge,body,key,Sign(challenge),now),"acknowledgment proof bound to route and body");
 
 var config=new Dictionary<string,string>{
  ["ARCHER_PRIVATE_GATEWAY_ENABLED"]="true",["ARCHER_PRIVATE_HOST"]="archer.owner.ts.net",
@@ -86,6 +93,10 @@ Check(!Auth0OwnerClaimPolicy.AcceptValidatedClaims(Claims("auth0|fixture","examp
 Check(!PocketBoundary.Allows(pocket,pocket.Host,"POST",DeviceProof.Review,origin,false,0), "review route closed by default");
 Check(PocketBoundary.Allows(pocket,pocket.Host,"POST",DeviceProof.Review,origin,false,0,true), "explicit review route opt-in");
 Check(!PocketBoundary.Allows(enrollment,enrollment.Host,"POST",DeviceProof.Review,origin,false,0,true), "enrollment cannot review even if opted in");
+Check(PocketBoundary.Allows(pocket,pocket.Host,"POST",DeviceProof.Acknowledge,origin,false,0), "enrolled private origin permits acknowledgment");
+Check(!PocketBoundary.Allows(enrollment,enrollment.Host,"POST",DeviceProof.Acknowledge,origin,false,0) &&
+      !PocketBoundary.Allows(pocket,pocket.Host,"POST",DeviceProof.Acknowledge,"https://other.example",false,0),
+      "enrollment and foreign origin cannot acknowledge");
 Check(PocketBoundary.Allows(pocket,pocket.Host,"POST",DeviceProof.Message,origin,false,0),"exact same-origin message");
 foreach(var rejected in new string?[]{null,"null","https://evil.example","https://"+pocket.Host+".evil.example"})
     Check(!PocketBoundary.Allows(pocket,pocket.Host,"POST",DeviceProof.Message,rejected,false,0),"wrong/missing Origin rejected");
@@ -96,4 +107,5 @@ Check(!PocketBoundary.Allows(pocket,pocket.Host,"GET","/pocket.js",null,true,10)
 Check(!PocketBoundary.Allows(pocket,pocket.Host,"GET","/",null,true,4097),"oversize callback rejected");
 config["ARCHER_PRIVATE_NATIVE_CLIENT_ID"]="example_native_client";
 try { PrivateSettings.Load(k=>config.GetValueOrDefault(k)); throw new Exception("Dual clients accepted"); } catch(InvalidOperationException) { Check(true,"browser and native clients cannot be combined"); }
+
 

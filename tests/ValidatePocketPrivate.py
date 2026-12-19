@@ -62,7 +62,7 @@ print("PASS: Pocket browser-only boundary and static UI, no persistent tokens, p
 
 assert 'work-summary' in ids and 'work-count' in ids and 'pending-title' in ids
 assert '45_000' in app and "selectedTab==='chat'" in app and "selectedTab='today'" in app
-assert 'Review and decisions' in app and 'Saved and finished' in app
+assert 'Review and decisions' in app and 'Completed work history' in app
 print("PASS: Owner-first Pocket hierarchy, bounded read-only work refresh and explicit message state")
 
 
@@ -70,3 +70,4 @@ assert 'today-content' in ids and 'today-open' in ids
 assert "renderToday(view.today)" in app and "selectTab(todayDestination)" in app
 assert '/api/today' not in program, "Desktop route not forwarded by Pocket"
 print("PASS: Phone Today is a read-only overview of recorded state")
+
