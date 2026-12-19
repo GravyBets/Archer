@@ -24,7 +24,7 @@ public sealed class GitHubDraftPrPublisher(HttpClient client)
 
     public bool CanPublishRepository(string repo) =>
         string.Equals(Environment.GetEnvironmentVariable("ARCHER_CODING_ENABLED"), "true", StringComparison.OrdinalIgnoreCase) &&
-        !string.IsNullOrWhiteSpace(ProjectGitHubCredentials.Scoped(repo, true) ?? Environment.GetEnvironmentVariable("ARCHER_GITHUB_WRITE_TOKEN"));
+        ProjectGitHubCredentials.WriteConfigured(repo);
 
     private static (string Owner, string Repo) CheckRepository(CodeProposal proposal)
     {
@@ -339,7 +339,7 @@ public sealed class GitHubDraftPrPublisher(HttpClient client)
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("Archer", "0.9.0"));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         request.Headers.Authorization = new AuthenticationHeaderValue(
-            "Bearer", ProjectGitHubCredentials.ForApiUrl(url, true));
+            "Bearer", await ProjectGitHubCredentials.ForApiUrlAsync(url, true, ct));
         if (body is not null)
             request.Content = new StringContent(JsonSerializer.Serialize(body, JsonOptions),
                 Encoding.UTF8, "application/json");
@@ -355,3 +355,4 @@ public sealed class GitHubDraftPrPublisher(HttpClient client)
         return await JsonDocument.ParseAsync(stream, cancellationToken: ct);
     }
 }
+
