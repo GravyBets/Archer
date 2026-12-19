@@ -177,3 +177,4 @@
     refresh();
   }, 30000);
 })();
+// Isolated GitHub App acceptance probe.
