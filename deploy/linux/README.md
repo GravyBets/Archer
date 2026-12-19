@@ -212,48 +212,13 @@ tests; the first actual server deployment still requires owner acceptance.
 
 ### Stage A: isolated inbox-only self-development
 
-**Current candidate:** the previous PAT-based steps in Stage A are historical. Do not run the old activation helper against this version. See [the dedicated GitHub App identity contract](../../docs/ARCHER_GITHUB_APP_SELF_DEVELOPMENT.md); live activation is not included in this change.
-
-Review `ARCHER_SELF_DEVELOPMENT.md`. In Development, register the protected
-Archer project if it is not already registered; validate the fixed build profile
-and set a conservative daily coding attempt limit (e.g. two). Confirm private
-Archer main branch protection (no agent bypass; required pull request checks),
-and use two distinct, Archer-only fine-grained PATs. Read token: Contents Read,
-Pull requests Read, Actions Read; write token: Contents Read and write and
-Pull requests Read and write, Actions Read if needed by the existing engine.
-Do not grant workflow write, administration, or release-controller access.
-A Contents-write credential may be able to merge if GitHub rules permit; a
-token owned by the same account is not a distinct security principal. Verify
-that protected main cannot be updated or merged by the worker's principal
-(for enforceable separation, use a dedicated agent identity/app and owner-only
-merge rules). If this cannot be independently established, leave the pilot
-disabled. Review actual permissions and rules, not token names. Never copy the API or GitHub keys into a prompt.
-
-Pause paid AI in Business Dashboard, pause/cancel all recurring authorizations,
-and check no request/receipt is pending. Create and independently verify an
-encrypted, off-server backup of state. From the reviewed package, stop both
-services only when idle, then run:
-
-```bash
-sudo systemctl stop archer-private-gateway.service archer-core.service
-sudo python3 setup/enable-self-development.py
-# Follow the local private credential prompts; explicit ENABLE_INBOX_PILOT.
-sudo systemctl start archer-core.service
-sudo systemctl start archer-private-gateway.service
-sudo bash setup/preflight.sh --live
-```
-
-If the helper rejects the existing project/configuration, don't loosen the
-policy or edit state manually. Investigate the protected profile and restart
-the known-good services; the helper doesn't restart them. The unchanged
-original config is preserved in root-only `core.env.before-self-pilot` when
-activation succeeds. Only the existing JavaScript inbox module is opted in.
-There is no permission to modify core, secrets, CI, tests, updater or installer.
-Other project permissions and the existing AI cap remain unchanged. Keep paid
-AI paused until the owner reviews the result. For a first bounded objective,
-ask Archer to improve an inbox empty-state message; review the exact diff and
-CI before approving or merging. UI JavaScript can access the local owner UI,
-so a path allowlist is not a sandbox or a substitute for human code review.
+Use the dedicated online App preflight and owner-only activation steps in
+[the GitHub App enrollment guide](../../docs/ARCHER_GITHUB_APP_SELF_DEVELOPMENT.md).
+Never use an owner PAT for self-development. Confirm independent branch
+protection and prove the bot cannot merge before enrolling it. The installer
+does not run the enrollment helper. Existing GeoShift credentials and spending
+caps are preserved; only the existing inbox JavaScript file is opted in.
+Keep paid AI paused until the live health and owner review checks pass.
 
 ### Stage B: release controller (direct download, no artifact transfer per update)
 
