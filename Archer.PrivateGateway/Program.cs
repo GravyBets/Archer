@@ -105,6 +105,7 @@ app.MapPost("/v1/challenge", (ChallengeRequest request, HttpContext ctx) =>
     if(request.Method is null || request.Path is null || request.BodyHash is null ||
        (request.Method=="POST" && !CanWrite(ctx)) ||
        (request.Path==DeviceProof.Review && !GatewayScopes.CanAcceptReview(ctx.User,reviewEnabled)) ||
+       (request.Path==DeviceProof.Acknowledge && (!settings.Pocket || settings.EnrollmentOnly || !GatewayScopes.CanAcknowledge(ctx.User))) ||
        (request.Method=="GET" && !CanRead(ctx))) return Results.StatusCode(403);
     var challenge=proof.Begin(request.Method,request.Path,request.BodyHash,DateTimeOffset.UtcNow);
     // Report only the validated JWT's current capability. The challenge does
@@ -112,7 +113,7 @@ app.MapPost("/v1/challenge", (ChallengeRequest request, HttpContext ctx) =>
     // below still apply independently. Older native clients ignore this field.
     return challenge is null ? Results.BadRequest(new {error="Invalid or unavailable proof challenge."}) :
         Results.Ok(new {challenge.Ticket, challenge.Nonce, challenge.Method, challenge.Path,
-            challenge.BodyHash, challenge.Expires, canWrite=CanWrite(ctx), canReview=GatewayScopes.CanAcceptReview(ctx.User,reviewEnabled)});
+            challenge.BodyHash, challenge.Expires, canWrite=CanWrite(ctx), canAcknowledge=settings.Pocket && !settings.EnrollmentOnly && GatewayScopes.CanAcknowledge(ctx.User), canReview=GatewayScopes.CanAcceptReview(ctx.User,reviewEnabled)});
 }).RequireAuthorization();
 app.MapGet(DeviceProof.Overview,async Task<IResult>(HttpContext ctx,IHttpClientFactory clients,CancellationToken ct)=>
 {
@@ -148,6 +149,21 @@ app.MapPost(DeviceProof.Receipt,async Task<IResult>(HttpContext ctx,IHttpClientF
     var body=stream.ToArray();
     if(!Verify(ctx,body,proof))return Results.StatusCode(403);
     return await Forward(clients,"/api/companion/receipt",body,ct);
+}).RequireAuthorization();
+app.MapPost(DeviceProof.Acknowledge,async Task<IResult>(HttpContext ctx,IHttpClientFactory clients,CancellationToken ct)=>
+{
+    if(!settings.Pocket||settings.EnrollmentOnly||!GatewayScopes.CanAcknowledge(ctx.User)||!ctx.Request.HasJsonContentType())
+        return Results.StatusCode(403);
+    using var stream=new MemoryStream();
+    var buffer=new byte[1024]; int n;
+    while((n=await ctx.Request.Body.ReadAsync(buffer,ct))>0)
+    {
+        if(stream.Length+n>1024)return Results.StatusCode(413);
+        stream.Write(buffer,0,n);
+    }
+    var body=stream.ToArray();
+    if(!Verify(ctx,body,proof))return Results.StatusCode(403);
+    return await Forward(clients,"/api/companion/acknowledge",body,ct);
 }).RequireAuthorization();
 app.MapPost(DeviceProof.Review,async Task<IResult>(HttpContext ctx,IHttpClientFactory clients,CancellationToken ct)=>
 {
@@ -191,4 +207,5 @@ static async Task<IResult> Forward(IHttpClientFactory clients,string path,byte[]
     {return Results.Json(new {error="Archer is unavailable or the connection was interrupted. Do not resend automatically."},statusCode:503);}
 }
 internal sealed record ChallengeRequest(string? Method,string? Path,string? BodyHash);
+
 
