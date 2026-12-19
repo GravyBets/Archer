@@ -13,6 +13,8 @@
   let latest = [];
   let fetching = false;
   let modifying = false;
+  let loaded = false;
+  let loadError = '';
 
   const textNode = (tag, value, className) => {
     const node = document.createElement(tag);
@@ -40,6 +42,26 @@
       return true;
     });
     container.replaceChildren();
+
+    if (loadError) {
+      const error = textNode('p', loadError, 'developer-empty');
+      error.setAttribute('role', 'alert');
+      container.appendChild(error);
+      const retry = textNode('button', 'Retry', 'button secondary');
+      retry.type = 'button';
+      retry.disabled = fetching || modifying;
+      retry.addEventListener('click', refresh);
+      container.appendChild(retry);
+    }
+
+    if (!loaded) {
+      if (fetching) {
+        const loading = textNode('p', 'Loading inbox…', 'developer-empty');
+        loading.setAttribute('role', 'status');
+        container.appendChild(loading);
+      }
+      return;
+    }
 
     if (!items.length) {
       const box = textNode('p', !latest.length
@@ -120,15 +142,18 @@
   async function refresh() {
     if (fetching || modifying) return;
     fetching = true;
+    render();
     try {
       const result = await api('/api/inbox');
       latest = result.items || [];
       updateBadge(result);
-      if (!el('inboxView').classList.contains('hidden')) render();
+      loaded = true;
+      loadError = '';
     } catch (error) {
-      el('inboxTotals').textContent = 'Inbox unavailable: ' + error.message;
+      loadError = 'Unable to refresh the inbox. Check your connection and retry.';
     } finally {
       fetching = false;
+      render();
     }
   }
 
@@ -148,7 +173,7 @@
     }
 
     const button = event.target.closest('button[data-inbox-id]');
-    if (!button || modifying || appState.busy) return;
+    if (!button || fetching || modifying || appState.busy) return;
     modifying = true;
     button.disabled = true;
     const id = button.dataset.inboxId;
@@ -162,7 +187,6 @@
       notice('Inbox update failed: ' + error.message, true);
     } finally {
       modifying = false;
-      fetching = false;
       await refresh();
     }
   });
