@@ -35,9 +35,17 @@ internal static class GitHubAppCredentialChecks
         using var rsa = RSA.Create(2048);
         var pem = rsa.ExportRSAPrivateKeyPem();
         var date = DateTimeOffset.Parse("2026-12-18T00:00:00Z");
-        var profile = new GitHubAppInstallationTokens.Profile(19, 27, 42, "example/repo");
+        var profile = new GitHubAppInstallationTokens.Profile(19, 27, 42, "example/repo", 61);
         var testHandler = new Handler(async (req, ct) =>
         {
+            if (req.Method == HttpMethod.Get)
+            {
+                Check(req.RequestUri!.AbsoluteUri == "https://api.github.com/repos/example/repo/rules/branches/main?per_page=100" &&
+                    req.Headers.Authorization?.Parameter == "TEST_INSTALLATION_TOKEN_write",
+                    "writer verifies active restricted main rule");
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(
+                    """[{"type":"update","ruleset_id":61,"ruleset_source":"example/repo"}]""") };
+            }
             Check(req.Method == HttpMethod.Post &&
                 req.RequestUri!.AbsoluteUri == "https://api.github.com/app/installations/27/access_tokens",
                 "fixed installation exchange destination");
@@ -69,13 +77,13 @@ internal static class GitHubAppCredentialChecks
         var provider = new GitHubAppInstallationTokens(http, profile, () => pem, () => date);
         var read = await provider.GetAsync(false, CancellationToken.None);
         var write = await provider.GetAsync(true, CancellationToken.None);
-        Check(read != write && testHandler.Calls == 2, "read and write credentials independently minted");
+        Check(read != write && testHandler.Calls == 3, "read and write credentials independently minted");
         Check(await provider.GetAsync(false, CancellationToken.None) == read &&
-            await provider.GetAsync(true, CancellationToken.None) == write && testHandler.Calls == 2,
+            await provider.GetAsync(true, CancellationToken.None) == write && testHandler.Calls == 3,
             "valid tokens are cached by access mode");
         date = date.AddMinutes(56);
         await provider.GetAsync(false, CancellationToken.None);
-        Check(testHandler.Calls == 3, "near-expiry token is refreshed");
+        Check(testHandler.Calls == 4, "near-expiry token is refreshed");
 
         foreach (var failure in new[] { "wrong-repo", "wrong-name", "extra-permission", "wrong-mode", "expiry", "missing-repos", "unauthorized" })
         {
@@ -92,6 +100,15 @@ internal static class GitHubAppCredentialChecks
             using var fake = new HttpClient(handler);
             var blocked = new GitHubAppInstallationTokens(fake, profile, () => pem, () => date);
             await Rejected(() => blocked.GetAsync(false, CancellationToken.None), "rejects " + failure + " without leaking details");
+        }
+
+        using (var handler = new Handler((req, _) => Task.FromResult(req.Method == HttpMethod.Post
+            ? Response(date.AddHours(1), "write", 42, "example/repo")
+            : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]") })))
+        using (var fake = new HttpClient(handler))
+        {
+            var blocked = new GitHubAppInstallationTokens(fake, profile, () => pem, () => date);
+            await Rejected(() => blocked.GetAsync(true, CancellationToken.None), "writer refuses absent main update restriction");
         }
 
         var self = "GravyBets/Archer";
