@@ -548,6 +548,14 @@ var selfBatch = new DevelopmentBatch
 selfState.DevelopmentBatches.Add(selfBatch);
 var candidate = SelfDevelopmentReview.TryCandidate(selfProfile, selfBatch);
 Check(candidate is not null && candidate.BaselineSha == new string('a',40) && candidate.HeadSha == new string('b',40), "candidate retains immutable source baseline and draft head");
+var selfPhoneCandidate = CompanionBridge.Reviewable(selfState, selfProfile, selfObjective);
+Check(selfPhoneCandidate is not null && selfPhoneCandidate.HeadSha == candidate!.HeadSha, "mobile uses the same protected candidate as desktop");
+var selfPhoneAccept = new CompanionBridge.ReviewRequest(selfProfile.Id, selfObjective.Id, selfBatch.Id, selfBatch.WorkspaceHeadSha, true);
+Check(!CompanionBridge.AcceptReview(selfState, selfProfile, selfPhoneAccept, now),
+    "self acceptance fails closed when live diff evidence is not passed to state update");
+Check(!CompanionBridge.AcceptReview(selfState, selfProfile, selfPhoneAccept, now,
+    candidate! with { BaselineSha = new string('c',40) }), "changed baseline fails closed at application of owner acceptance");
+
 using (var diff = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(new
 {
     status = "ahead", base_commit = new { sha = candidate!.BaselineSha },
@@ -570,6 +578,13 @@ Check(SelfDevelopmentReview.TryCandidate(selfProfile, selfBatch) is null, "runni
 selfBatch.Armed = false;
 selfBatch.Tasks[0].Proposal!.Files[0].Path = "Archer.MissionControl/Program.cs";
 Check(SelfDevelopmentReview.TryCandidate(selfProfile, selfBatch) is null, "protected source invalidates candidate");
+Check(CompanionBridge.Reviewable(selfState, selfProfile, selfObjective) is null, "protected source cannot be reviewed on mobile");
+selfBatch.Tasks[0].Proposal!.Files[0].Path = SelfDevelopmentPolicy.PilotPaths[0];
+Check(CompanionBridge.AcceptReview(selfState, selfProfile, selfPhoneAccept, now, candidate) &&
+      selfObjective.AcceptedAtUtc is not null &&
+      !CompanionBridge.AcceptReview(selfState, selfProfile, selfPhoneAccept, now, candidate),
+      "exact verified self candidate can be accepted only once; no GitHub write or release");
+
 Environment.SetEnvironmentVariable("ARCHER_SELF_PROJECT_ENABLED", null);
 Environment.SetEnvironmentVariable("ARCHER_SELF_PROJECT_FILES", null);
 
@@ -1480,4 +1495,5 @@ sealed class FakeSandboxArchive(string repository) : HttpMessageHandler
         return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
     }
 }
+
 
