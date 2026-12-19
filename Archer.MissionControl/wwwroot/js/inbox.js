@@ -15,6 +15,7 @@
   let modifying = false;
   let loaded = false;
   let loadError = '';
+  let badgeData = null;
 
   const textNode = (tag, value, className) => {
     const node = document.createElement(tag);
@@ -26,14 +27,19 @@
   function updateBadge(data) {
     const pending = Number(data.needsReviewCount || 0);
     const unseen = Number(data.unreadCount || 0);
+    const stale = loaded && !!loadError;
+    const qualification = stale ? ' · Previously loaded; may be outdated' : '';
     el('inboxTotals').textContent =
-      unseen + ' unread · ' + pending + ' needing review';
+      unseen + ' unread · ' + pending + ' needing review' + qualification;
     const badge = el('inboxNavCount');
-    badge.textContent = pending;
+    badge.textContent = pending + (stale ? ' (outdated)' : '');
+    badge.setAttribute('aria-label', pending + ' needing review' + qualification);
+    badge.title = stale ? 'Previously loaded review count; may be outdated' : '';
     badge.classList.toggle('hidden', pending === 0);
   }
 
   function render() {
+    if (loaded) updateBadge(badgeData);
     const mode = filter.value;
     const items = latest.filter(item => {
       if (mode === 'unread') return !item.readAtUtc;
@@ -64,9 +70,14 @@
     }
 
     if (!items.length) {
-      const box = textNode('p', !latest.length
-        ? 'No events recorded. This only means the local connected sources have no inbox items.'
-        : 'No inbox items match this filter.', 'developer-empty');
+      const message = loadError
+        ? (!latest.length
+          ? 'The previously loaded inbox had no events. New events may be missing until a refresh succeeds.'
+          : 'No previously loaded inbox items match this filter. These results may be outdated.')
+        : (!latest.length
+          ? 'No events recorded. This only means the local connected sources have no inbox items.'
+          : 'No inbox items match this filter.');
+      const box = textNode('p', message, 'developer-empty');
       container.appendChild(box);
       if (latest.length) {
         const reset = textNode('button', 'Show all', 'button secondary');
@@ -146,11 +157,13 @@
     try {
       const result = await api('/api/inbox');
       latest = result.items || [];
-      updateBadge(result);
+      badgeData = result;
       loaded = true;
       loadError = '';
     } catch (error) {
-      loadError = 'Unable to refresh the inbox. Check your connection and retry.';
+      loadError = loaded
+        ? 'Unable to refresh the inbox. Displayed notifications, filtered results and counts were previously loaded and may be outdated. Check your connection and retry.'
+        : 'Unable to load the inbox. Check your connection and retry.';
     } finally {
       fetching = false;
       render();
