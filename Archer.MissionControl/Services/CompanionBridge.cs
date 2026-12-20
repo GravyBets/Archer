@@ -13,6 +13,7 @@ public static class CompanionBridge
     public sealed record MessageRequest(Guid RequestId, string? Message, bool VoiceMode = false);
     public sealed record MessageResult(string Status, string? Answer);
     public sealed record ReceiptRequest(Guid RequestId);
+    public sealed record AcknowledgeRequest(Guid NotificationId, bool Confirm);
     public static MessageResult Receipt(ArcherState s, Guid id) => s.CompanionReceipts.SingleOrDefault(x => x.Id == id) is { } saved
         ? new(saved.Status, saved.Answer) : new("Not found", null);
     public static bool Authorized(HttpContext context)
@@ -71,6 +72,20 @@ public static class CompanionBridge
 
     public static ReviewCandidate? Reviewable(ArcherState state, ManagedProject project, ProjectObjective objective)
     {
+        if (SelfDevelopmentPolicy.IsSelf(project.Repository))
+        {
+            // Phone approval is owner acceptance only. Require the same protected
+            // candidate as desktop, plus no other active batch for the objective.
+            var batches = state.DevelopmentBatches.Where(b => b.ProjectId == project.Id && b.ObjectiveId == objective.Id).ToArray();
+            if (project.Paused || !ProjectPolicy.ObjectiveReady(project, objective) ||
+                objective.AcceptedAtUtc is not null ||
+                ConversationAssignments.PlainStatus(objective, batches) != "ready for review" ||
+                batches.Any(b => b.Armed || b.Tasks.Any(t => t.Status is "Editing" or "Publishing" or "Testing")) ||
+                batches.LastOrDefault() is not { } selfBatch ||
+                SelfDevelopmentReview.TryCandidate(project, selfBatch) is not { } candidate)
+                return null;
+            return new(project.Id, objective.Id, selfBatch.Id, candidate.HeadSha, candidate.PullRequestNumber);
+        }
         var profile = GeoShiftConversationSetup.Profile();
         if (!GeoShiftConversationSetup.IsGeoShift(project) || project.Paused ||
             project.WorkflowFile != profile.WorkflowFile || project.VerificationJob != profile.VerificationJob ||
@@ -102,12 +117,21 @@ public static class CompanionBridge
         candidate.ObjectiveId == request.ObjectiveId && candidate.BatchId == request.BatchId &&
         candidate.HeadSha == request.ExpectedHeadSha;
 
-    public static bool AcceptReview(ArcherState state, ManagedProject original, ReviewRequest request, DateTimeOffset now)
+    public static bool AcceptReview(ArcherState state, ManagedProject original, ReviewRequest request, DateTimeOffset now, SelfDevelopmentReview.Candidate? verifiedSelf = null)
     {
         var project = state.Projects.SingleOrDefault(p => p.Id == request.ProjectId);
         var objective = project?.Objectives.SingleOrDefault(o => o.Id == request.ObjectiveId);
         if (project is null || objective is null || !ProjectPolicy.SamePlanningScope(project, original) ||
             !Matches(Reviewable(state, project, objective), request)) return false;
+        if (SelfDevelopmentPolicy.IsSelf(project.Repository))
+        {
+            var batch = state.DevelopmentBatches.SingleOrDefault(b => b.Id == request.BatchId);
+            var current = batch is null ? null : SelfDevelopmentReview.TryCandidate(project, batch);
+            if (verifiedSelf is null || current is null || current.HeadSha != verifiedSelf.HeadSha ||
+                current.BaselineSha != verifiedSelf.BaselineSha || current.PullRequestNumber != verifiedSelf.PullRequestNumber ||
+                !current.Files.SequenceEqual(verifiedSelf.Files))
+                return false;
+        }
         objective.DelegatedUntilUtc = null;
         objective.AcceptedAtUtc = now;
         if (objective.Continuous) objective.PlanningState = "Owner accepted";
@@ -186,8 +210,10 @@ public static class CompanionBridge
     {
         today = today ?? OwnerToday.Build(s, DateTimeOffset.UtcNow),
         reviewEnabled = ReviewsEnabled,
+        projects = s.Projects.Select(p => new { p.Name, p.Paused }).Take(50).ToArray(),
         conversation = s.Conversation.TakeLast(50).Select(c => new { c.Id, c.Role, c.Content, c.CreatedAtUtc }).ToArray(),
-        assignments = s.Projects.SelectMany(p => p.Objectives.TakeLast(10).Select(o =>
+        assignments = s.Projects.SelectMany(p => p.Objectives.Where(o => o.AcceptedAtUtc is null)
+            .Concat(p.Objectives.Where(o => o.AcceptedAtUtc is not null).TakeLast(25)).Select(o =>
         {
             var related = s.DevelopmentBatches.Where(b => b.ProjectId == p.Id && b.ObjectiveId == o.Id).ToArray();
             var latest = related.LastOrDefault();
@@ -201,15 +227,20 @@ public static class CompanionBridge
                 deliverableDetail = latest?.DeliverableDetail is { } detail
                     ? detail[..Math.Min(detail.Length, 800)] : null,
                 reviewCandidate = ReviewsEnabled ? Reviewable(s, p, o) : null,
-                reviewUrl = status == "ready for review" ? VerifiedReviewUrl(p, o, related) : null,
+                reviewUrl = status == "ready for review" ?
+                    (SelfDevelopmentPolicy.IsSelf(p.Repository)
+                        ? latest is null ? null : SelfDevelopmentReview.TryCandidate(p, latest)?.PullRequestUrl
+                        : VerifiedReviewUrl(p, o, related)) : null,
                 inspectionUrl = status == "needs attention" ? BlockedInspectionUrl(p, o, latest) : null
             };
-        })).TakeLast(40).ToArray(),
+        })).OrderBy(a => a.status == "accepted").Take(100).ToArray(),
         research = s.Missions.Where(m => m.Summary == "Owner-authorized conversational research").Take(20).Select(m => new { m.Id, m.Title, m.Status,
+            completed = m.Tasks.Count > 0 && m.Tasks.All(t => t.Status == "Completed"),
             findings = m.Artifacts.LastOrDefault()?.Content is { } content ? content[..Math.Min(content.Length, 6000)] : null }).ToArray(),
         alerts = s.Notifications.OrderByDescending(n => n.ResolvedAtUtc is null && n.AcknowledgedAtUtc is null && n.Priority != "Information")
-            .ThenByDescending(n => n.OccurredAtUtc).Take(20)
-            .Select(n => new { n.Id, n.Title, n.Summary, n.Priority, n.ReadAtUtc, n.OccurredAtUtc, n.ResolvedAtUtc, n.AcknowledgedAtUtc }).ToArray(),
+            .ThenByDescending(n => n.OccurredAtUtc).Take(100)
+            .Select(n => new { n.Id, n.Title, n.Summary, n.Priority, n.ReadAtUtc, n.OccurredAtUtc, n.ResolvedAtUtc, n.AcknowledgedAtUtc,
+                objectiveId = CurrentWorkNotices(s).FirstOrDefault(w => w.Key == n.SourceKey)?.Objective.Id }).ToArray(),
         overnightSummary = ConversationOperatorControls.OvernightReport(s, DateTimeOffset.UtcNow),
         workSummary = WorkSummary(s),
         latestDailyReport = s.BusinessWorkspace.DailyReports.OrderByDescending(r => r.GeneratedAtUtc).Take(1)
@@ -241,4 +272,5 @@ public static class CompanionBridge
         return new(receipt.Status, receipt.Answer);
     }
 }
+
 

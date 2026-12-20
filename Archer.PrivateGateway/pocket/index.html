@@ -75,7 +75,15 @@
           <button id="discard" class="secondary" hidden>Clear message status</button>
         </div>
         <p id="write-help" class="panel" role="status" hidden>Read-only connection. Archer is reachable, but this sign-in does not have confirmed message permission. Refresh or sign in again; if it persists, check the Auth0 conversation:write permission. Any unresolved receipt is retained.</p>
+        <div class="chat-actions">
+          <button id="assign-toggle" class="secondary" type="button" aria-pressed="false">Assign work</button>
+        </div>
         <form id="composer">
+          <div id="assignment-mode" hidden>
+            <label for="assignment-project">Project</label>
+            <select id="assignment-project" aria-label="Project"></select>
+            <p class="muted">Describe one result. Archer will prepare a draft for review within your existing limits.</p>
+          </div>
           <label for="message" class="sr-only">Message Archer</label>
           <textarea id="message" maxlength="3000" rows="3" placeholder="Message Archer…" required></textarea>
           <button id="send" type="submit">Send</button>
@@ -83,23 +91,24 @@
         <p class="note">Sending may use your existing AI allowance or authorize a supported assignment. Spending controls remain on the server.</p>
       </section>
       <section id="work" class="tab" hidden>
-        <h2>Work</h2>
+        <div class="work-head"><h2>Work</h2><button id="new-work" type="button" class="secondary">New assignment</button></div>
         <p id="work-summary" class="muted" role="status"></p>
         <div id="assignments"></div>
-        <h2>Research</h2>
         <div id="research"></div>
       </section>
       <section id="inbox" class="tab" hidden>
-        <h2>Your briefing</h2>
-        <p id="work-digest" class="muted"></p>
-        <p id="briefing" class="panel"></p>
+        <h2>Inbox</h2>
+        <div id="alerts"></div>
+        <details class="panel" id="briefing-panel">
+          <summary>Activity report</summary>
+          <p id="work-digest" class="muted"></p>
+          <p id="briefing"></p>
+        </details>
         <details id="daily-report-panel" class="panel" hidden>
           <summary>Read saved daily business report</summary>
           <p id="daily-report-date" class="muted"></p>
           <p id="daily-report-text"></p>
         </details>
-        <h2>Needs your attention</h2>
-        <div id="alerts"></div>
         <p class="note">New items appear while Pocket is open. This is an in-app inbox, not a background push notification.</p>
       </section>
       <p class="note">Private owner access. Cost changes, releases, and account administration remain on the desktop dashboard.</p>
@@ -107,4 +116,5 @@
   </main>
 </body>
 </html>
+
 

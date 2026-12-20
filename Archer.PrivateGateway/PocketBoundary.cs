@@ -24,7 +24,8 @@ internal static class PocketBoundary
         if (hasQuery || settings.EnrollmentOnly) return false;
         return (method == "GET" && path == DeviceProof.Overview) ||
             (method == "POST" && origin == "https://" + settings.Host &&
-                (path is "/v1/challenge" or DeviceProof.Message or DeviceProof.Receipt || (reviewEnabled && path == DeviceProof.Review)));
+                (path is "/v1/challenge" or DeviceProof.Message or DeviceProof.Receipt or DeviceProof.Acknowledge || (reviewEnabled && path == DeviceProof.Review)));
     }
 }
+
 

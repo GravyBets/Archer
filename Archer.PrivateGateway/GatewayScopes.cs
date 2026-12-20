@@ -9,6 +9,11 @@ namespace Archer.PrivateGateway;
 /// </summary>
 internal static class GatewayScopes
 {
+    // Clearing a seen alert is a narrow owner operation; it requires both
+    // conversation permissions and never grants review/merge/release access.
+    internal static bool CanAcknowledge(ClaimsPrincipal? user) =>
+        Allows(user, "conversation:read") && Allows(user, "conversation:write");
+
     internal static bool CanAcceptReview(ClaimsPrincipal? user, bool enabled) => enabled &&
         Allows(user, "conversation:read") && Allows(user, "conversation:write") && Allows(user, "review:accept");
 
@@ -23,4 +28,5 @@ internal static class GatewayScopes
             .Contains(required, StringComparer.Ordinal);
     }
 }
+
 
