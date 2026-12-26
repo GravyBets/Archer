@@ -1,0 +1,30 @@
+name: Archer durable goal continuation contract
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'Archer.MissionControl/Services/DurableGoalContinuationPolicy.cs'
+      - 'tests/DurableGoalContinuationChecks/**'
+      - '.github/workflows/archer-durable-goal-contract.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'Archer.MissionControl/Services/DurableGoalContinuationPolicy.cs'
+      - 'tests/DurableGoalContinuationChecks/**'
+      - '.github/workflows/archer-durable-goal-contract.yml'
+permissions:
+  contents: read
+jobs:
+  continuation-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify bounded goal continuation and budget resume without providers
+        run: dotnet run --project tests/DurableGoalContinuationChecks/DurableGoalContinuationChecks.csproj --configuration Release
